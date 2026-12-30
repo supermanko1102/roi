@@ -50,15 +50,16 @@ export default function SearchBox({ query, setQuery, suggestions, onPick, placeh
       )}
       {open && (
         <div id={listId} role="listbox" aria-label="搜尋建議"
-          className="absolute inset-x-0 top-[calc(100%+6px)] z-40 max-h-[min(340px,46vh)] overflow-y-auto rounded-lg border border-line bg-white py-1 shadow-lift">
+          className="absolute right-0 w-[max(100%,min(320px,calc(100vw-24px)))] top-[calc(100%+6px)] z-40 max-h-[min(340px,46vh)] overflow-y-auto rounded-lg border border-line bg-white py-1 shadow-lift">
           {suggestions.map((s, i) => (
             <button key={`${s.kind}|${s.key}`} id={`${listId}-${i}`} type="button" role="option" aria-selected={i === current} tabIndex={-1}
               className={cn("flex min-h-11 w-full items-center gap-2.5 border-0 bg-transparent px-3 py-2 text-left", i === current && "bg-foam")}
               onMouseDown={(e) => e.preventDefault()} // 搶在 blur 前,不然點擊還沒觸發下拉就收掉了
               onClick={() => pick(s)} onMouseEnter={() => setActive(i)}>
-              <span className="flex-none text-[13px] text-ink-soft">{KIND[s.kind]}</span>
-              <span className="min-w-0 truncate text-[15px] font-bold">{s.label}</span>
-              {s.sub && <span className="ml-auto flex-none whitespace-nowrap text-[13px] text-ink-soft">{s.sub}</span>}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-bold">{s.label}</span>
+                <span className="block truncate text-[13px] text-ink-soft">{KIND[s.kind]}{s.sub && `・${s.sub}`}</span>
+              </span>
             </button>
           ))}
         </div>
