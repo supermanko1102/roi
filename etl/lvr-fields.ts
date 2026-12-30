@@ -45,7 +45,7 @@ export function parseFloor(s?: string): number | null {
 }
 
 export function readCsv(file: string): string[][] {
-  let text = fs.readFileSync(file, "utf-8");
+  let text = fs.readFileSync(file, "utf-8").replaceAll("\0", "");   // 110S3 的檔案夾了空字元,資料庫不收
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   const rows: string[][] = parse(text, {
     relax_column_count: true, quote: false, skip_empty_lines: true,

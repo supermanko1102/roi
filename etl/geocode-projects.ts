@@ -14,7 +14,7 @@
 import path from "node:path";
 import { and, eq, isNull, like, sql } from "drizzle-orm";
 import { createDb, projects, geocode_cache } from "../db/client";
-import { stripArea } from "../src/lib/cities";
+import { plainTai, stripArea } from "../src/lib/cities";
 import { normalizeCnNums, onePlace, parseSiteAddress, siteAddressCandidates, toHalf } from "./geocode-project-address";
 
 const RATE_MS = 150;
@@ -66,7 +66,8 @@ export async function locate(city: string, district: string, raw: string): Promi
   // 只有路名不足以代表建案位置；寧可不顯示，也不再偽裝成精確座標。
   if (p.kind === "road") return null;
   const items = await query(p.q);
-  const inDistrict = items.filter((it) => it.content.includes(district) || it.key.includes(district));
+  const here = (it: Item) => plainTai(`${it.content}|${it.key}`).includes(plainTai(district));
+  const inDistrict = items.filter(here);
 
   // NLSC 街名用中文數字(新富十一街)、實登用阿拉伯數字(新富11街),比對前兩側都正規化
   const norm = (s: string) => normalizeCnNums(toHalf(s));
@@ -83,7 +84,7 @@ export async function locate(city: string, district: string, raw: string): Promi
   let hit = findCross(inDistrict);
   if (!hit) {
     const secondary = await query(p.q2);
-    hit = findCross(secondary.filter((it) => it.content.includes(district) || it.key.includes(district)));
+    hit = findCross(secondary.filter(here));
   }
   return hit ? { lat: hit.lat, lng: hit.lng, precision: "cross" } : null;
 }

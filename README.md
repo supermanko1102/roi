@@ -1,6 +1,6 @@
 # 房島 Houseland
 
-北北桃預售屋成交行情。每個生活圈、行政區都是一座 3D 島，地形越高一坪越貴，綠色長到你的預算為止；放大可以看到島上的每個建案。
+全台灣預售屋成交行情。開場每個縣市是一座 3D 島，放大換成那一帶的行政區與生活圈，地形越高一坪越貴，綠色長到你的預算為止；放大可以看到島上的每個建案。
 放大島圖就會看到街道與每個建案，另有建案頁。只做房價實價登錄，不含租約。Next.js 16 + three.js + MapLibre，跑在 Cloudflare Workers；資料每天由 GitHub Actions 更新到 R2。
 
 完整資料流、資料表、地址 Agent、安全邊界、部署與維運交接請先讀
@@ -47,7 +47,7 @@ pnpm etl:quality             # 唯讀資料品質檢查(筆數/日期/geocode/�
 並在 GitHub Actions 顯示資料品質摘要；整批替換採 transaction，0 筆或驟降超過 30% 會拒絕發布。
 只有確認要清空特定資料時才可對單支 ETL 使用 `--allow-empty`。
 
-島圖的島形是預先切好的靜態檔；`data/` 的區界、生活圈或車站檔更新後，要重跑 `pnpm etl:island-geo` 並 commit `public/geo/islands.json`。
+島圖的島形是預先切好的靜態檔；`data/` 的區界、生活圈或車站檔更新後，要重跑 `pnpm etl:island-geo` 並 commit `public/geo/`。
 
 公開資料健康狀態在 `GET /api/health/data`；最近成功 ETL 超過 15 天時回傳 `503 stale`。
 所有 API 都是每日更新時算好的檔案，請求時不查資料庫。
@@ -66,7 +66,7 @@ push 到 main 且測試通過，會自動部署到 Cloudflare。不要從個人�
 ## 資料流
 
 ```
-plvr.land.moi.gov.tw ──download──> etl/downloads/{season}/h_lvr_land_{a,b}.csv
+plvr.land.moi.gov.tw ──download──> etl/downloads/{season}/{縣市代碼}_lvr_land_{a,b}.csv
         (a=中古買賣 b=預售)                 │ parse
                                             v
               sale_deals / presale_deals(原始層)
@@ -79,8 +79,8 @@ plvr.land.moi.gov.tw ──download──> etl/downloads/{season}/h_lvr_land_{a,
                           v
                   validated project coordinates
                                             │
-        data/taoyuan-districts.geojson ──┐  │
-                        (內政部區界/g0v)  v  v
+           data/districts.geojson ──┐  │
+                          (內政部區界)  v  v
       export-site-data ──> R2 ──> Cloudflare Workers
                     /api/islands ──> 3D 島圖;/api/points ──> 放大後街道上的建案
 ```
@@ -89,6 +89,7 @@ plvr.land.moi.gov.tw ──download──> etl/downloads/{season}/h_lvr_land_{a,
 
 - 顯示建案名稱、行政區、狀態（預售中／新成屋／中古屋／預售已結束）、成交單價中位數、成交總價中位數、成交坪數中位數與逐筆成交紀錄
 - 完工且近兩年轉售 3 筆以上的建案，主要價格用轉售；其他用預售
+- 縣市、行政區的行情算進所有建案；登錄地址只寫到路名的建案標不出位置，只列在清單裡
 - 只列成交事實，不替使用者判斷划不划算，也不跟附近的建案比貴比便宜（2026-12 移除）
 - 不顯示租約、租金回報或投報率（2026-12 移除，租賃實登核對後認為失真）；排程也不再抓租約，資料庫裡的 `rent_deals` 是停用前的舊資料
 
@@ -104,4 +105,4 @@ plvr.land.moi.gov.tw ──download──> etl/downloads/{season}/h_lvr_land_{a,
 - [x] 實體社區歸戶:行政區＋標準化建案名合併分期，地號交集串接門牌與轉售
 - [x] 預售建案座標:成交地址失敗時，以同市區同名備查案工地地址作精確門牌／路口 fallback
 - [ ] 重劃區層:桃園地政局重劃範圍圖 → PostGIS `ST_Contains` 歸戶,支援「A7重劃區」粒度
-- [ ] 多縣市:download-lvr.ts 的 WANTED 加城市代碼即可
+- [x] 全台灣 21 縣市(`src/lib/cities.ts`)

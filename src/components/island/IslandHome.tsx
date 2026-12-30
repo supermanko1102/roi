@@ -6,9 +6,9 @@ import FilterBar from "@/components/FilterBar";
 import { ComparePanel, ProjectList, summaryFromFeature, type ProjectSummary } from "@/components/product-kit";
 import ProjectDrawer from "@/components/ProjectDrawer";
 import SearchBox from "@/components/SearchBox";
-import { CITIES, cityDisplay } from "@/lib/cities";
+import { CITIES, MAPS, TAIWAN, cityByName, cityDisplay, isMapKey, type AnyMap, type MapKey } from "@/lib/cities";
 import {
-  BUDGET, INITIAL_STATE, canAfford, pingFor, readIslandState, writeIslandState, type IslandState, type IslandsPayload,
+  BUDGET, INITIAL_STATE, canAfford, pingFor, readIslandState, writeIslandState, type IslandState, type IslandsPayload, type Place,
 } from "@/lib/island-core";
 import { toXY, type IslandGeo, type XY } from "@/lib/island-geo";
 import { buildBlocks, refKey, type ProjectRef, type SceneInput, type View } from "@/lib/island-blocks";
@@ -22,6 +22,16 @@ import { useStreetProjects } from "./useStreetProjects";
 
 const COMPARE_MAX = 3, SHORTLIST = "roi-shortlist";
 type Spot = { lng: number; lat: number; zoom: number };
+type Scene = { map: AnyMap; geo: IslandGeo; data: IslandsPayload };
+const mapOf = (city: string): MapKey => cityByName(city)?.map ?? "north";
+/** 網址沒寫 m 的是擴到全台之前的連結:看它指著哪裡,什麼都沒指就從全台開始 */
+function readMap(q: URLSearchParams, project: ProjectRef | null): AnyMap {
+  const m = q.get("m"), at = q.get("at");
+  if (isMapKey(m)) return m;
+  if (project) return mapOf(project.city);
+  if (at) return mapOf(at.split("|")[0]);
+  return q.has("lng") || q.has("lv") ? "north" : TAIWAN;
+}
 
 /** 網址裡的位置與打開中的建案;沒帶位置就從整片海開始 */
 function readSpot(q: URLSearchParams): Spot | null {
@@ -52,11 +62,13 @@ function useCover(open: boolean) {
 const float = "rounded-xl border-0 bg-white text-ink shadow-[0_2px_10px_rgba(8,40,60,.22)]";
 const round = `grid size-11 place-items-center ${float} hover:bg-foam`;
 
-/** 首頁=一張滿版的島圖。平常只浮著標誌、搜尋、縮放和左下一塊牌子;預算、清單、建案詳情都是點了才出來 */
+/** 首頁=一張滿版的島圖:全台灣每個縣市一座島,放大換成那一帶的行政區與生活圈,再放大是街道。
+ *  平常只浮著標誌、搜尋、縮放和左下一塊牌子;預算、清單、建案詳情都是點了才出來 */
 export default function IslandHome() {
   const map = useRef<IslandMapHandle>(null);
-  const [geo, setGeo] = useState<IslandGeo | null>(null);
-  const [data, setData] = useState<IslandsPayload | null>(null);
+  const [region, setRegion] = useState<AnyMap>(TAIWAN);          // 想看的那一張
+  const [scene, setScene] = useState<Scene | null>(null);        // 已經載好、畫面上的那一張
+  const geo = scene?.geo ?? null, data = scene?.data ?? null, whole = scene?.map === TAIWAN;
   const [failed, setFailed] = useState(false);
   const [state, setState] = useState<IslandState>(INITIAL_STATE);
   const [ready, setReady] = useState(false);
@@ -74,50 +86,64 @@ export default function IslandHome() {
   const [comparing, setComparing] = useState(false);
   const [shared, setShared] = useState(false);
   const [index, setIndex] = useState<ProjectIndexEntry[] | null>(null);
+  const [atlas, setAtlas] = useState<Place[] | null>(null);
   const near = view?.streets ?? false;
   const { budget, ping, level, height, area } = state;
   const patch = useCallback((p: Partial<IslandState>) => setState((s) => ({ ...s, ...p })), []);
 
-  const load = useCallback(() => {
+  // 看過的地區留著,來回切換不必重載
+  const loaded = useRef(new Map<AnyMap, Promise<Scene>>());
+  const [attempt, setAttempt] = useState(0);
+  const load = useCallback(() => setAttempt((n) => n + 1), []);
+  useEffect(() => {
+    if (!ready) return;
+    let stale = false;
     setFailed(false);
     const get = (url: string) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); });
-    Promise.all([get("/geo/islands.json"), get("/api/islands")])
-      .then(([g, d]) => { setGeo(g); setData(d); })
-      .catch(() => setFailed(true));
-  }, []);
+    const kept = loaded.current, one = kept.get(region)
+      ?? Promise.all([get(`/geo/${region}.json`), get(`/api/islands?map=${region}`)]).then(([g, d]): Scene => ({ map: region, geo: g, data: d }));
+    kept.set(region, one);
+    one.then((s) => { if (!stale) setScene(s); }).catch(() => { kept.delete(region); if (!stale) setFailed(true); });
+    return () => { stale = true; };
+  }, [ready, region, attempt]);
   useEffect(() => {
     const q = new URLSearchParams(location.search);
-    setState(readIslandState(q)); setFilters(readStreetFilters(q)); setStart(readSpot(q)); setProject(readProject(q));
+    const was = readProject(q);
+    setState(readIslandState(q)); setFilters(readStreetFilters(q)); setStart(readSpot(q)); setProject(was); setRegion(readMap(q, was));
     try {
       const local = JSON.parse(localStorage.getItem(SHORTLIST) ?? "[]");
       // 多城市之前存的比較清單沒有 city → 一律視為桃園市並重算 key
       if (Array.isArray(local)) setSaved(local.slice(0, COMPARE_MAX).map((p) => (p.city ? p : { ...p, city: "桃園市", key: `桃園市|${p.district}|${p.name}` })));
     } catch { /* 忽略損壞的本機偏好 */ }
-    setReady(true); load();
-  }, [load]);
+    setReady(true);
+  }, []);
   // 畫面上的一切都寫回網址:重新整理、分享出去都回到同一個地方
   const spot = view ? (view.streets ? view : null) : start;
   useEffect(() => {
     if (!ready) return;
     const q = new URLSearchParams(writeIslandState(state));
     writeStreetFilters(filters, q);
+    if (region !== TAIWAN) q.set("m", region);
     if (spot) { q.set("lng", spot.lng.toFixed(5)); q.set("lat", spot.lat.toFixed(5)); q.set("z", spot.zoom.toFixed(2)); }
     if (project) q.set("proj", refKey(project));
     history.replaceState(history.state, "", q.size ? `/?${q}` : "/");
-  }, [ready, state, filters, spot, project]);
+  }, [ready, state, filters, spot, project, region]);
   useEffect(() => { if (ready) localStorage.setItem(SHORTLIST, JSON.stringify(saved)); }, [ready, saved]);
 
-  const blocks = useMemo(() => (geo && data ? buildBlocks(geo, data, level) : []), [geo, data, level]);
+  const blocks = useMemo(() => (geo && data ? buildBlocks(geo, data, whole ? "district" : level) : []), [geo, data, level, whole]);
   const input = useMemo<SceneInput>(() => ({ budget, ping, height, selected: area, marked: project }), [budget, ping, height, area, project]);
   const within = useMemo(() => blocks.filter((b) => canAfford(b.price, budget, ping)), [blocks, budget, ping]);
   const picked = blocks.find((b) => b.key === area) ?? null;
-  const unit = level === "zone" ? "生活圈" : "行政區";
-  const loaded = blocks.length > 0;
-  const street = useStreetProjects({ on: loaded, filters, view, scoped, marked: project });
+  const unit = whole ? "縣市" : level === "zone" ? "生活圈" : "行政區";
+  const shown = blocks.length > 0, here = MAPS.find((m) => m.key === scene?.map)?.name;
+  const street = useStreetProjects({ map: scene && scene.map !== TAIWAN ? scene.map : null, filters, view, scoped, marked: project });
 
   const ashore = useRef(false);
   const onView = useCallback((v: View) => {
-    setView(v); setState((s) => (s.area === v.area ? s : { ...s, area: v.area }));
+    setView(v);
+    if (v.into) { setRegion(v.into); return; }
+    if (v.out) { setRegion(TAIWAN); setProject(null); setPanel(null); setState((s) => ({ ...s, area: null })); ashore.current = false; return; }
+    setState((s) => (s.area === v.area ? s : { ...s, area: v.area }));
     // 從島上或街道一路縮回海上:剛才那個建案和清單已經不在眼前,一起收掉
     const on = v.streets || v.area != null;
     if (ashore.current && !on) { setProject(null); setPanel((p) => (p === "list" ? null : p)); }
@@ -138,20 +164,40 @@ export default function IslandHome() {
     map.current?.approach([mid(0), mid(1)], STREET_ZOOM + 0.2);
   }, [placeOf, geo]);
   /** 打開建案:島圖放大到它門口的街道,旁邊出現詳情 */
+  const homing = useRef(true);   // 建案在別的地區,或只帶建案沒帶位置的網址:資料到齊後自己飛過去
   const openProject = useCallback((p: ProjectRef) => {
     setComparing(false); setProject({ city: p.city, district: p.district, name: p.name });
-    flyTo(p);
-  }, [flyTo]);
-  // 只帶建案、沒帶位置的網址:資料到齊後自己飛過去
-  const homing = useRef(true);
+    if (mapOf(p.city) === scene?.map) { flyTo(p); return; }
+    homing.current = true; setStart(null); setState((s) => ({ ...s, area: null })); setRegion(mapOf(p.city));
+  }, [flyTo, scene]);
   useEffect(() => {
-    if (!homing.current || !ready || !view || street.loading) return;
+    if (!homing.current || !ready || !view || !scene || scene.map !== region || street.loading) return;
     homing.current = false;
     if (project && !start) flyTo(project);
-  }, [ready, view, street.loading, project, start, flyTo]);
+  }, [ready, view, scene, region, street.loading, project, start, flyTo]);
 
-  function backToSea() { setProject(null); setPanel(null); patch({ area: null }); map.current?.leave(); }
-  function goArea(key: string) { setProject(null); setPanel(null); patch({ area: key }); }
+  // 換了一張圖之後要做的事:飛到點的那個縣市,或退到看得見全台
+  const next = useRef<{ city: string } | "all" | null>(null);
+  useEffect(() => {
+    if (!scene || !next.current) return;
+    if (next.current === "all") { if (scene.map !== TAIWAN) return; map.current?.overview(); }
+    else { if (scene.map !== mapOf(next.current.city)) return; map.current?.frame(next.current.city); }
+    next.current = null;
+  }, [scene]);
+  const enter = useCallback((city: string) => {
+    setProject(null); setPanel(null); patch({ area: null });
+    map.current?.frame(city);      // 先往那邊飛,載好再換上那一帶的島
+    next.current = { city }; setRegion(mapOf(city));
+  }, [patch]);
+  function backToSea() {
+    setProject(null); setPanel(null);
+    if (picked || near) { patch({ area: null }); map.current?.leave(); }
+    else { next.current = "all"; setRegion(TAIWAN); }
+  }
+  function goArea(key: string) {
+    if (whole) { enter(key); return; }
+    setProject(null); setPanel(null); patch({ area: key });
+  }
   const closePanel = useCallback(() => (project ? setProject(null) : setPanel(null)), [project]);
   function toggleSaved(p: ProjectSummary) {
     if (saved.some((x) => x.key === p.key)) setSaved(saved.filter((x) => x.key !== p.key));
@@ -166,26 +212,23 @@ export default function IslandHome() {
     const needle = query.trim().toLocaleLowerCase("zh-Hant");
     if (!needle || !geo || !data) return [];
     const has = (s: string) => s.toLocaleLowerCase("zh-Hant").includes(needle);
-    const areas = (kind: "zone" | "district") => {
-      const names = new Map((kind === "zone" ? geo.zones : geo.districts).map((s) => [s.key, s]));
-      return (kind === "zone" ? data.zones : data.districts).flatMap((a): SearchSuggestion[] => {
-        const s = names.get(a.key);
-        return s && has(s.name)
-          ? [{ kind, key: s.key, label: s.name, sub: `${cityDisplay(s.city)}・${a.price == null ? "成交太少" : `一坪 ${a.price} 萬`}` }] : [];
-      });
-    };
+    const areas = (kind: Place["kind"]) => (atlas ?? []).filter((a) => a.kind === kind && (has(a.name) || (kind === "city" && has(a.city))))
+      .map((a): SearchSuggestion => ({ kind, key: a.key, label: a.name, sub: `${kind === "city" ? "" : `${cityDisplay(a.city)}・`}${a.price == null ? "成交太少" : `一坪 ${a.price} 萬`}` }));
     // 全量索引(含還沒定位的案)載好前,先用島上的建案
     const projects = (index ?? data.projects.map((p) => ({ ...p, unit_price: p.price, deal_count: p.deals, geo: true })))
       .filter((p) => has(p.name)).sort((a, b) => (b.deal_count ?? 0) - (a.deal_count ?? 0)).map((p): SearchSuggestion => {
         const price = p.unit_price;
-        return { kind: "project", key: refKey(p), label: p.name, sub: `${p.district}${price == null ? "" : `・一坪 ${(+price).toFixed(1)} 萬`}${p.geo ? "" : "・未定位"}` };
+        return { kind: "project", key: refKey(p), label: p.name, sub: `${cityDisplay(p.city)}${p.district === p.city ? "" : p.district}${price == null ? "" : `・一坪 ${(+price).toFixed(1)} 萬`}${p.geo ? "" : "・未定位"}` };
       });
-    return [...areas("district"), ...areas("zone").slice(0, 8), ...projects].slice(0, 14);
-  }, [query, geo, data, index]);
+    return [...areas("city"), ...areas("district").slice(0, 8), ...areas("zone").slice(0, 6), ...projects].slice(0, 16);
+  }, [query, geo, data, index, atlas]);
   const searching = query.trim() !== "";
   useEffect(() => {
-    if (searching && !index) fetch("/api/project-index").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) setIndex(d); }).catch(() => { /* 退回島上的建案 */ });
-  }, [searching, index]);
+    if (!searching) return;
+    const get = <T,>(url: string, set: (d: T) => void) => fetch(url).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) set(d); }).catch(() => { /* 先用島上的建案 */ });
+    if (!atlas) get("/api/places", setAtlas);
+    if (!index) get("/api/project-index", setIndex);
+  }, [searching, index, atlas]);
 
   function pickSuggestion(s: SearchSuggestion) {
     setQuery(""); setFinding(false);
@@ -194,13 +237,14 @@ export default function IslandHome() {
       openProject({ city, district, name: name.join("|") });
       return;
     }
-    setProject(null); setPanel(null); patch({ level: s.kind, area: s.key });
+    if (s.kind === "city") { enter(s.key); return; }
+    setProject(null); setPanel(null); setRegion(mapOf(s.key.split("|")[0])); patch({ level: s.kind, area: s.key });
   }
 
   const open = project != null || panel != null, cover = useCover(open);
   const nearby = near ? street.list.length : picked?.projects.length ?? 0;
   const title = project ? project.name : picked ? picked.name : near ? `這附近有 ${street.list.length.toLocaleString()} 個建案`
-    : loaded ? `${wan(budget)} 萬買 ${ping} 坪，${within.length} 座島買得起` : "你的預算，買得起哪裡？";
+    : shown ? `${wan(budget)} 萬買 ${ping} 坪，${within.length} 座島買得起` : "你的預算，買得起哪裡？";
 
   const projectList = street.failed
     ? <p role="status" className="py-8 text-center text-[15px] text-ink-soft">建案資料暫時載不進來。
@@ -226,15 +270,15 @@ export default function IslandHome() {
   return (
     <main className="relative h-full overflow-hidden bg-deep">
       <h1 className="sr-only">{title}</h1>
-      {geo && loaded && (
+      {geo && shown && (
         <IslandMap handle={map} geo={geo} blocks={blocks} input={input}
           town={street.town} stops={street.stops} start={start} onView={onView} padRight={cover.right} padBottom={cover.bottom}
           onArea={goArea} onProject={openProject}
           label={near ? `${picked ? `${picked.name}的` : ""}街道立體圖，畫面範圍有 ${street.list.length} 個建案，按「看建案」有同樣的清單。`
             : picked ? `${picked.name}的立體圖，島上有 ${picked.projects.length} 個建案，按「看建案」有同樣的清單。`
-            : `北北桃立體島圖，每個${unit}一座島，${within.length} 座在預算內，按左下的預算有同樣的清單。`} />
+            : `${here ?? "全台灣"}立體島圖，每個${unit}一座島，${within.length} 座在預算內，按左下的預算有同樣的清單。`} />
       )}
-      {!loaded && (
+      {!shown && (
         <div role="status" className="absolute inset-0 grid place-content-center gap-3 text-center text-[16px] text-white">
           {failed ? <>行情資料暫時載不進來。
             <button type="button" onClick={load} className="mx-auto h-11 rounded-lg border-0 bg-sun px-5 font-bold text-ink">再試一次</button>
@@ -251,10 +295,10 @@ export default function IslandHome() {
       </div>
 
       {/* 左下一塊牌子:在海上說預算,登島後說這座島。面板打開時同樣的內容已經在面板上,只留「回到海上」 */}
-      {loaded && (!open || picked || near) && (
+      {shown && (!open || picked || near) && (
         <div data-over-map className={`${float} absolute bottom-4 left-4 z-20 flex max-w-[calc(100%-88px)] items-stretch overflow-hidden max-mob:bottom-9 max-mob:left-3 max-mob:max-w-[calc(100%-24px)] ${open ? "max-mob:hidden" : ""}`}>
-          {(picked || near) && (
-            <button type="button" onClick={backToSea} aria-label="回到海上" title="回到海上"
+          {!whole && (
+            <button type="button" onClick={backToSea} aria-label={picked || near ? "回到海上" : "回到全台灣"} title={picked || near ? "回到海上" : "回到全台灣"}
               className={`grid min-h-12 w-12 flex-none place-items-center border-0 bg-transparent text-ink hover:bg-foam ${open ? "" : "border-r border-solid border-line"}`}><ArrowLeft className="size-5" /></button>
           )}
           {!open && <button type="button" onClick={() => setPanel(picked || near ? "list" : "budget")}
@@ -284,7 +328,7 @@ export default function IslandHome() {
         </Panel>
       ) : panel === "budget" ? (
         <Panel title="你的預算" onClose={closePanel}>
-          <BudgetPanel state={state} patch={patch} within={within} all={blocks} unit={unit} asOf={data?.as_of ?? null} onPick={(b) => goArea(b.key)} />
+          <BudgetPanel state={state} patch={patch} within={within} all={blocks} unit={unit} whole={whole} asOf={data?.as_of ?? null} onPick={(b) => goArea(b.key)} />
         </Panel>
       ) : panel === "list" ? (
         <Panel title={picked ? picked.name : "這附近的建案"} onClose={closePanel} sub={picked ? `${cityDisplay(picked.city)}${picked.district !== picked.name ? picked.district : ""}` : undefined}>

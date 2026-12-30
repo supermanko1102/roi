@@ -11,13 +11,14 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, like, or, sql } from "drizzle-orm";
 import { createDb, projects, geocode_cache } from "../db/client";
-import { CITIES, stripArea } from "../src/lib/cities";
+import { CITIES, plainTai, stripArea } from "../src/lib/cities";
 import { locate } from "./geocode-projects";
 import { col, readCsv } from "./lvr-fields";
 
-const RATE_MS = 150;
+const RATE_MS = 150, WORKERS = 6;
+const RETRY_DAYS = 60;
 const DL = path.join(import.meta.dirname, "downloads/buildcase");
 // 國土測繪中心的縣市代碼就是實登檔名前綴的大寫
 const CITY_FILES = CITIES.map((c) => [c.name, c.code.toUpperCase(), `${c.code}_lvr_buildcase.csv`] as const);
@@ -110,16 +111,28 @@ async function main() {
     const key = `${p.city}|${p.district}|${p.name}`, code = CITIES.find((c) => c.name === p.city)?.code.toUpperCase();
     if (code && p.address && !cases.has(key)) cases.set(key, { city: p.city, cityCode: code, district: p.district, street: "", land: stripArea(p.address, p.district) });
   }
-  const todo = [...cases.entries()].slice(0, limit ?? Infinity);
+  // 查過仍無法定位的,同樣的地址與地號 60 天內不再問一次(每個地區都有幾百個只寫到路名的案)
+  const lotCache = new Map((await db.select().from(geocode_cache).where(or(like(geocode_cache.addr_key, "lot|%"), like(geocode_cache.addr_key, "tried|%"))))
+    .map((r) => [r.addr_key, r]));
+  const triedKey = (key: string, c: { street: string; land: string }) => `tried|${key}|${c.street.trim()}|${c.land.trim()}`;
+  const retryBefore = Date.now() - RETRY_DAYS * 86_400_000;
+  const todo = [...cases.entries()].filter(([key, c]) => {
+    const t = lotCache.get(triedKey(key, c))?.queried_at;
+    return args.includes("--refresh") || !t || t.getTime() < retryBefore;
+  }).slice(0, limit ?? Infinity);
   console.log(`[geocode-lots] 缺座標 ${missing.length} 案,備查可補 ${cases.size} 案${limit ? `,本次處理 ${todo.length}` : ""}`);
 
-  const lotCache = new Map((await db.select().from(geocode_cache)).filter((r) => r.addr_key.startsWith("lot|"))
-    .map((r) => [r.addr_key, r]));
-  const townCodes = new Map<string, Map<string, string>>(); // cityCode → 區名→towncode
-  const sections = new Map<string, SectionIndex>(); // cityCode|towncode → 段索引
+  const townCodes = new Map<string, Promise<Map<string, string>>>(); // cityCode → 區名→towncode
+  const sections = new Map<string, Promise<SectionIndex>>(); // cityCode|towncode → 段索引
 
   let street = 0, lot = 0, miss = 0, fail = 0;
-  for (const [key, c] of todo) {
+  const giveUp = async (key: string, c: { street: string; land: string }) => {
+    miss++;
+    await db.insert(geocode_cache).values({ addr_key: triedKey(key, c), precision: "none", queried_at: new Date() })
+      .onConflictDoUpdate({ target: geocode_cache.addr_key, set: { queried_at: new Date() } });
+  };
+  const queue = todo.values();
+  await Promise.all(Array.from({ length: WORKERS }, async () => { for (const [key, c] of queue) {
     const proj = byKey.get(key)!;
     try {
       // 1) 坐落街道(門牌/路口型才會回座標)
@@ -135,29 +148,26 @@ async function main() {
       }
       // 2) 地號 → 地籍代表點
       const parsed = parseLandLot(c.land);
-      if (!parsed) { miss++; continue; }
+      if (!parsed) { await giveUp(key, c); continue; }
       const cacheKey = `lot|${c.city}|${c.district}|${c.land.trim()}`;
       let pos: { lat: number; lng: number } | null = null;
       const cached = lotCache.get(cacheKey);
       if (cached?.lat != null && cached.lng != null) pos = { lat: +cached.lat, lng: +cached.lng };
       else {
-        if (!townCodes.has(c.cityCode)) {
-          const xml = await nlscGet(`https://api.nlsc.gov.tw/other/ListTown/${c.cityCode}`);
-          townCodes.set(c.cityCode, new Map([...xml.matchAll(/<towncode>(\w+)<\/towncode>\s*<townname>([^<]+)<\/townname>/g)]
-            .map((m) => [m[2], m[1]])));
-        }
+        if (!townCodes.has(c.cityCode)) townCodes.set(c.cityCode, nlscGet(`https://api.nlsc.gov.tw/other/ListTown/${c.cityCode}`)
+          .then((xml) => new Map([...xml.matchAll(/<towncode>(\w+)<\/towncode>\s*<townname>([^<]+)<\/townname>/g)].map((m) => [plainTai(m[2]), m[1]]))));
         // 新竹市、嘉義市的檔案沒有分區:全市各區的段都找,段名在兩個區都有就不猜
-        const towns = townCodes.get(c.cityCode)!;
-        const towncodes = c.district === c.city ? [...towns.values()] : [towns.get(c.district)].filter((t) => t != null);
+        const towns = await townCodes.get(c.cityCode)!;
+        const towncodes = c.district === c.city ? [...towns.values()] : [towns.get(plainTai(c.district))].filter((t) => t != null);
         const found: { office: string; sectcode: string }[] = [];
         for (const towncode of towncodes) {
           const sectKey = `${c.cityCode}|${towncode}`;
-          if (!sections.has(sectKey)) sections.set(sectKey, await loadSections(c.cityCode, towncode));
-          const sect = sections.get(sectKey)!.get(parsed.sect);
+          if (!sections.has(sectKey)) sections.set(sectKey, loadSections(c.cityCode, towncode));
+          const sect = (await sections.get(sectKey)!).get(parsed.sect);
           if (sect && !found.some((f) => f.office === sect.office && f.sectcode === sect.sectcode)) found.push(sect);
         }
         const sect = found.length === 1 ? found[0] : null;
-        if (!sect) { miss++; continue; }
+        if (!sect) { await giveUp(key, c); continue; }
         pos = await lotPosition(sect.office, sect.sectcode, parsed.no8);
         await sleep(RATE_MS);
         await db.insert(geocode_cache).values({
@@ -167,7 +177,7 @@ async function main() {
           set: { lat: pos?.lat ?? null, lng: pos?.lng ?? null, precision: pos ? "lot" : "none" },
         });
       }
-      if (!pos) { miss++; continue; }
+      if (!pos) { await giveUp(key, c); continue; }
       await db.update(projects).set({ lat: +pos.lat.toFixed(6), lng: +pos.lng.toFixed(6) })
         .where(eq(projects.id, proj.id));
       lot++;
@@ -176,7 +186,7 @@ async function main() {
       if (fail % 10 === 1) console.warn(`  [warn] ${proj.name}: ${e}`);
       await sleep(1000);
     }
-  }
+  } }));
   console.log(`[geocode-lots] 完成:街道 ${street}、地號 ${lot}、無法定位 ${miss}、失敗 ${fail}`);
 
   // 第三層:人工查證地址對照表(內政部兩來源皆無位置資訊的案,如東騰青一)

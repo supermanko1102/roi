@@ -10,6 +10,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 
 export type IslandMapHandle = {
   approach: (at: XY, zoom: number) => void; leave: () => void;
+  frame: (city: string) => void; overview: () => void;
   zoom: (factor: number) => void; point: (p: ProjectRef | null) => void;
 };
 export type IslandMapProps = {
@@ -34,14 +35,14 @@ const IslandMap = forwardRef<IslandMapHandle, IslandMapProps>(function IslandMap
   const dirty = useRef(true);
   const [broken, setBroken] = useState(false);
   const [streets, setStreets] = useState<StreetStatus>("off");
-  const first = useRef(start), report = useRef(onView);
+  const first = useRef(start), firstGeo = useRef(geo), report = useRef(onView);
   useEffect(() => { report.current = onView; });
 
   useEffect(() => {
     const el = canvas.current!, g = overlay.current!.getContext("2d")!;
     const coarse = window.matchMedia("(pointer: coarse)").matches;
     let w: IslandWorld;
-    try { w = new IslandWorld(el, g, geo, coarse, still ? undefined : () => { dirty.current = true; }); } catch { setBroken(true); return; }
+    try { w = new IslandWorld(el, g, firstGeo.current, coarse, still ? undefined : () => { dirty.current = true; }); } catch { setBroken(true); return; }
     if (first.current) w.jump(first.current);
     world.current = w;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -86,12 +87,14 @@ const IslandMap = forwardRef<IslandMapHandle, IslandMapProps>(function IslandMap
       el.removeEventListener("wheel", wheel); el.removeEventListener("webglcontextlost", lost);
       w.dispose(); world.current = null;
     };
-  }, [geo, still]);
+  }, [still]);
 
   useEffect(() => {
     const w = world.current;
     if (!w) return;
     live.current = input;
+    firstGeo.current = geo;
+    w.setGeo(geo);
     w.setBlocks(blocks);
     w.visit(blocks.find((b) => b.key === input.selected) ?? null);
     dirty.current = true;
@@ -107,7 +110,8 @@ const IslandMap = forwardRef<IslandMapHandle, IslandMapProps>(function IslandMap
   useImperativeHandle(ref, () => {
     const act = (f: (w: IslandWorld) => void) => { if (world.current) { f(world.current); dirty.current = true; } };
     return {
-      approach: (at, zoom) => act((w) => w.approach(at, zoom)), leave: () => act((w) => w.leave()), zoom: (factor) => act((w) => w.zoom(factor)),
+      approach: (at, zoom) => act((w) => w.approach(at, zoom)), leave: () => act((w) => w.leave()),
+      frame: (city) => act((w) => w.frame((b) => b.city === city)), overview: () => act((w) => w.overview()), zoom: (factor) => act((w) => w.zoom(factor)),
       point: (p) => hover(p && { project: p }),
     };
   }, [hover]);

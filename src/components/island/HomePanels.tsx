@@ -44,8 +44,9 @@ export function Panel({ title, sub, back, onClose, children }: {
 }
 
 /** 設定預算,以及這個預算買得起的地方 */
-export function BudgetPanel({ state, patch, within, all, unit, asOf, onPick }: {
+export function BudgetPanel({ state, patch, within, all, unit, asOf, onPick, whole }: {
   state: IslandState; patch: (p: Partial<IslandState>) => void; within: Block[]; all: Block[]; unit: string; asOf: string | null; onPick: (b: Block) => void;
+  whole: boolean;                // 正在看全台:一座島就是一個縣市,沒得選
 }) {
   const { budget, ping, height, level } = state;
   return (
@@ -54,7 +55,7 @@ export function BudgetPanel({ state, patch, within, all, unit, asOf, onPick }: {
       <Slider id="ping" label="至少要幾坪" text={`${ping} 坪`} range={PING} value={ping} onChange={(v) => patch({ ping: v })} className="mt-2" />
       <div className="mb-6 mt-3 flex flex-wrap gap-2">
         <Segmented label="牌子上的數字" value={height} onChange={(v) => patch({ height: v })} options={[["price", "一坪單價"], ["area", "買得到幾坪"]]} />
-        <Segmented label="一座島代表" value={level} onChange={(v) => patch({ level: v })} options={[["zone", "生活圈"], ["district", "行政區"]]} />
+        {!whole && <Segmented label="一座島代表" value={level} onChange={(v) => patch({ level: v })} options={[["zone", "生活圈"], ["district", "行政區"]]} />}
       </div>
       <AreaList within={within} all={all} state={state} unit={unit} onPick={onPick} onBudget={(v) => patch({ budget: Math.min(BUDGET.max, v) })} />
       <p className="mt-4 text-[13px] leading-relaxed text-ink-soft">
@@ -97,16 +98,16 @@ function AreaList({ within, all, state, unit, onPick, onBudget }: {
       </div>
     );
   }
-  const ranked = [...within].sort((a, b) => b.projects.length - a.projects.length || a.price! - b.price!);
+  const ranked = [...within].sort((a, b) => b.deals - a.deals || a.price! - b.price!);
   return (
     <div>
-      <h2 className="mb-2 font-display text-[20px] font-black leading-tight">買得起的 {ranked.length} 個{unit}，選擇多的在前</h2>
+      <h2 className="mb-2 font-display text-[20px] font-black leading-tight">買得起的 {ranked.length} 個{unit}，成交多的在前</h2>
       {(every ? ranked : ranked.slice(0, SHOWN_AREAS)).map((b) => (
         <button key={b.key} type="button" onClick={() => onPick(b)} className={shoreRow}>
           <span className="min-w-0 flex-1">
             <b className="block truncate text-[16px]">{b.name}</b>
             <span className="block truncate text-[13px] text-ink-soft">
-              {cityDisplay(b.city)}{b.district !== b.name ? b.district : ""}，{b.projects.length} 個建案
+              {unit === "縣市" ? "" : `${cityDisplay(b.city)}${b.district !== b.name ? b.district : ""}，`}近一年 {b.deals.toLocaleString()} 筆
             </span>
           </span>
           <span className="flex-none text-right tabular-nums">
@@ -173,7 +174,7 @@ export function AreaPanel({ block: b, state, onBudget, onOpen, onPoint, onStreet
       {!every && b.projects.length > SHOWN_PROJECTS && (
         <button type="button" onClick={() => setEvery(true)} className={moreButton}>看全部 {b.projects.length} 個建案</button>
       )}
-      {b.projects.length > 0 && <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">只列近一年成交 3 筆以上的建案；放大到街道後，其他的也會出現。</p>}
+      {b.projects.length > 0 && <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">只列近一年成交 3 筆以上的建案；放大到街道後，其他的也會出現。登錄地址只寫到路名的，地圖上標不出房子。</p>}
       </>}
     </div>
   );

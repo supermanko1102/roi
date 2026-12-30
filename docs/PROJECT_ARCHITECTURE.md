@@ -23,7 +23,7 @@
 
 ## 2. 系統目的
 
-房島 Houseland 是北北桃預售屋房價實價登錄網站，目前主要呈現：
+房島 Houseland 是全台灣預售屋房價實價登錄網站（21 縣市；連江縣沒有預售成交，不收），目前主要呈現：
 
 - 預售建案成交行情。
 - 中古／成屋棟級成交行情。
@@ -37,13 +37,16 @@ API 也不回傳推估租金與投報率；主 ETL 同時停止下載、解析�
   不再更新，也沒有任何頁面讀取。不要拿來顯示。
 - `etl:rent-benchmarks`、`etl:zone-rents` 與 `etl:unmatched-report` 只剩手動指令；後者的候選門牌來自舊租約，不會再有新門牌。
 
-主要城市由 [`src/lib/cities.ts`](../src/lib/cities.ts) 統一管理：
+縣市由 [`src/lib/cities.ts`](../src/lib/cities.ts) 統一管理：檔名代碼、DB 名稱、顯示名稱，以及屬於哪一張地區圖（`map`）。
+地區圖有九張（`MAPS`：北北基桃、竹苗、中彰投、雲嘉南、高屏、宜蘭、花東、澎湖、金門），網站一次只載入一張。
 
-| code | DB 城市名 | UI 顯示 |
-|---|---|---|
-| `h` | 桃園市 | 桃園 |
-| `a` | 臺北市 | 台北 |
-| `f` | 新北市 | 新北 |
+各縣市資料深度不同：
+
+- 新竹市、嘉義市的實登檔沒有分區（`wholeCity`），整個城市當一個行政區；門牌與地號照全市找，兩個區都有同名就放棄。
+- 實登寫「台東市」、其他來源寫「臺東市」；比對地名前一律用 `plainTai()`。
+- 門牌座標（`etl:geocode`）只查北北桃：只有樂居門牌比對與鄰棟歸戶用得到。其他縣市靠地號就能把門牌對到建案。
+- 使用執照只有台北、新北、桃園有資料源；其他縣市的完工日來自預售備查的首次登記日與轉售的建築完成年月。
+- 公車站牌只抓北北桃（`tdxBusCity`）。
 
 ## 3. 技術棧
 
@@ -195,6 +198,10 @@ NLSC 只是「候選地址驗證與定位服務」，它不知道哪個地址屬
 
 - 主要來源：樂居 subarea API 的手繪邊界，存 `data/leju-subareas-{slug}.geojson`。
   `api.leju.com.tw` 有 Cloudflare 驗證，ETL 無法直接重抓，須以瀏覽器手動更新來源檔。
+  澎湖、金門樂居沒有劃分，只看行政區；新竹市、嘉義市在樂居用的是它自己的區碼，要用地圖範圍的端點查。
+  這是樂居手繪的資料，不是政府公開資料。
+- 2026-12 補抓的檔案沒有行政區欄位，`leju-zones.ts` 用中心點落在 `districts.geojson` 的哪一區補上。
+- `data/districts.geojson`、`counties.geojson` 由 `etl/build-districts.ts` 從 taiwan-atlas（內政部界線）產生。
 - `etl/leju-zones.ts` 將來源檔以 `leju_id` 去重、合併跨區重複後產出 `data/zones.geojson`。
 - 舊版官方 GIS 管線：桃園版 `build-zones.ts` 已於 2026-07 移除（樂居版完全取代、產出無引用）；
   新北版 `etl/build-ntpc-zones.ts` 保留——其產出 `data/ntpc-zones.geojson` 仍是 `leju-zones.ts` 的輸入。
@@ -257,6 +264,7 @@ NLSC 只是「候選地址驗證與定位服務」，它不知道哪個地址屬
 
 `etl:geocode.ts`：
 
+- 只處理台北、新北、桃園的門牌（原因見第 2 節）。
 - 將中古門牌標準化成 `addr_key`。
 - 查詢 NLSC。
 - 將結果寫入 `geocode_cache`。
@@ -359,7 +367,8 @@ NLSC 只是「候選地址驗證與定位服務」，它不知道哪個地址屬
 
 ### 8.2 第二層：地號
 
-`etl/geocode-landlots.ts` 使用地段與地號定位第一層無法處理的建案。
+`etl/geocode-landlots.ts` 使用地段與地號定位第一層無法處理的建案；備查檔沒有的，改用成交地址裡寫的地號。
+查不到的以 `tried|…` 記在 `geocode_cache`，同樣的地址與地號 60 天內不再查（`--refresh` 可強制重查）。
 
 ### 8.3 第三層：Python deterministic repair
 
@@ -615,10 +624,11 @@ open → researching → staged → published
 
 | Route | 用途 |
 |---|---|
-| `GET /api/points` | 有座標的建案 GeoJSON 點位，`?rooms=` 換成該房型的價格 |
+| `GET /api/points` | 一個地區有座標的建案 GeoJSON 點位，`?map=` 選地區、`?rooms=` 換成該房型的價格 |
 | `GET /api/project-index` | 全量建案搜尋索引，包含無座標建案 |
 | `GET /api/project-detail` | 建案、成交、社區、轉售詳情 |
-| `GET /api/islands` | 島圖資料：近一年有成交的建案、各生活圈／行政區的一坪中位價與筆數 |
+| `GET /api/islands` | 島圖資料，`?map=` 選地區：近一年有成交的建案、各生活圈／行政區的一坪中位價與筆數；`map=taiwan` 是各縣市 |
+| `GET /api/places` | 搜尋用的地名：全台縣市、行政區、生活圈 |
 | `GET /api/districts` | 行政區 GeoJSON 與預算統計 |
 | `GET /api/zones` | 生活圈／重劃區 |
 | `GET /api/stations` | 軌道車站與國道交流道（`data/stations.geojson`）|
@@ -653,7 +663,9 @@ open → researching → staged → published
 
 - `/`（`src/app/page.tsx` → `components/island/IslandHome.tsx`）：滿版的 3D 島圖，畫面上平常只有地圖。
   預算、清單、建案詳情（`HomePanels.tsx`）都是點了才從旁邊出來，手機從底下升起；關掉就還給地圖。
-  每個行政區（開場預設）、生活圈各自是一座島。**地形的高低只講價格**：島是一階一階往上的梯田，每高一階＝一坪貴 20 萬
+  開場是全台灣，每個縣市一座島（`m` 沒寫在網址就是全台）；放大到某一帶裝滿畫面，就換成那一帶的地區圖，縮到底再換回來。
+  兩張圖換的時候鏡頭留在原地（`IslandWorld.setGeo`），換進與換出的門檻刻意錯開，不會來回跳。
+  地區圖裡每個行政區（開場預設）、生活圈各自是一座島。**地形的高低只講價格**：島是一階一階往上的梯田，每高一階＝一坪貴 20 萬
   （`island-terrain.ts` 的 `TIER`），所有島同一把尺；綠色長到使用者的預算為止，再上去是沙、岩、雪，整座綠到頂就是買得起。
   房子只表示「這裡有一個建案」，每棟同一個模型、同樣大小，不帶任何價格資訊；買不買得起看牌子底色（白＝買得起、沙色＝超出預算）。
   看整片海時不畫房子，靠近了才出現。生活圈的島很小，遠看時整體壓矮一半，免得變成石柱。
@@ -669,7 +681,7 @@ open → researching → staged → published
 
 | 檔案 | 負責 |
 |---|---|
-| `etl/build-island-geo.ts` → `public/geo/islands.json` | 把區界切成互不相連的島形，只有形狀、沒有價格 |
+| `etl/build-island-geo.ts` → `public/geo/{map}.json` | 每個地區一份：把區界切成互不相連的島形，只有形狀、沒有價格；`taiwan.json` 是縣市，座標縮小 8 倍（`scale`），金門畫得比實際近 |
 | `etl/site/islands.ts` | 匯出時算各島價格與建案 |
 | `src/lib/island-core.ts`、`island-blocks.ts` | 純運算：樣本門檻、預算換算、網址狀態、島高 |
 | `src/lib/island-terrain.ts` | 純運算：從海岸往內切等高線，決定每座島有幾階、某一點站在第幾階 |
@@ -679,7 +691,8 @@ open → researching → staged → published
 
 注意：
 
-- `data/zones.geojson`、`districts.geojson`、車站或路線更新後，要重跑 `pnpm etl:island-geo` 並 commit `public/geo/islands.json`。
+- `data/zones.geojson`、`districts.geojson`、車站或路線更新後，要重跑 `pnpm etl:island-geo` 並 commit `public/geo/`。
+- 縣市與行政區的行情算進所有建案；沒有精確座標的建案（`at: null`）列在清單裡，但地圖上不畫房子。生活圈要有座標才歸得進去，中南部很多登錄地址只寫到路名，所以生活圈的樣本比較少。
 - 島與島之間的海是為了把每一區分開而切出來的，島形不是精確區界；放大後島與島之間的淺水也不是真的水域。
 - 房子是統一的圖示，不是建案真實外觀（實價登錄沒有外觀資料）；看街道時地形降平，路和車站才不會被山擋住。
 - 近一年成交不到 10 筆的區不標價，畫成平坦的沙洲；立牌數字來自 `/api/islands`。

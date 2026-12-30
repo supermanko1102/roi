@@ -3,8 +3,8 @@
 // 正式環境讀 R2;本機開發與測試讀資料夾(預設 .site-data,先跑 pnpm data:export)。
 
 export const SITE_FILES = {
-  islands: "islands.json",
   projectIndex: "project-index.json",
+  places: "places.json",
   stations: "stations.json",
   railLines: "rail-lines.json",
   districts: "districts.json",
@@ -12,8 +12,10 @@ export const SITE_FILES = {
   health: "health.json",
 } as const;
 
-/** 有座標的建案;選了房型就換成該房型的價格與筆數 */
-export const pointsFile = (rooms?: string) => `points/${rooms ?? "all"}.json`;
+/** 一張島圖的行情與島上建案;taiwan 是每個縣市一座島的那一層 */
+export const islandsFile = (map: string) => `islands/${map}.json`;
+/** 某一張島圖範圍內有座標的建案;選了房型就換成該房型的價格與筆數 */
+export const pointsFile = (map: string, rooms?: string) => `points/${map}/${rooms ?? "all"}.json`;
 
 // 建案詳情打包成 256 個檔,每行「雜湊 JSON」。一案一檔會有近四千個小檔,
 // Cloudflare 的管理 API 每 5 分鐘只收 1,200 次,資料大更新那天會傳不完。

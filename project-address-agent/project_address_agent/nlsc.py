@@ -17,7 +17,29 @@ from .geo import DistrictIndex
 from .models import CandidateKind, ValidationResult
 
 TEXT_QUERY_URL = "https://api.nlsc.gov.tw/idc/TextQueryMap/"
-CITY_CODES = {"臺北市": "A", "新北市": "F", "桃園市": "H"}
+CITY_CODES = {
+    "臺北市": "A",
+    "臺中市": "B",
+    "基隆市": "C",
+    "臺南市": "D",
+    "高雄市": "E",
+    "新北市": "F",
+    "宜蘭縣": "G",
+    "桃園市": "H",
+    "嘉義市": "I",
+    "新竹縣": "J",
+    "苗栗縣": "K",
+    "南投縣": "M",
+    "彰化縣": "N",
+    "新竹市": "O",
+    "雲林縣": "P",
+    "嘉義縣": "Q",
+    "屏東縣": "T",
+    "花蓮縣": "U",
+    "臺東縣": "V",
+    "金門縣": "W",
+    "澎湖縣": "X",
+}
 
 
 @dataclass(frozen=True)

@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { CITIES, MAPS, TAIWAN, type AnyMap } from "../src/lib/cities";
 import { inRing } from "../src/lib/geo";
 import {
   INITIAL_STATE, areaPrice, budgetToReach, canAfford, priceCeiling, readIslandState, writeIslandState,
 } from "../src/lib/island-core";
-import { targetHeight } from "../src/lib/island-blocks";
+import { buildBlocks, targetHeight } from "../src/lib/island-blocks";
 import { terrace, tiersFor } from "../src/lib/island-terrain";
 import * as THREE from "three";
 import { covers, groundMatrix, plan, type Shot } from "../src/lib/street-ground";
@@ -64,17 +65,41 @@ test("projection round-trips and rings keep a counter-clockwise outline", () => 
   assert.equal(ring.length, 4);
 });
 
-test("committed terrain file covers every enabled city with usable shapes", () => {
-  const geo = JSON.parse(fs.readFileSync(path.join(__dirname, "../public/geo/islands.json"), "utf-8")) as IslandGeo;
-  assert.equal(geo.districts.length, 54);
-  assert.ok(geo.zones.length > 300 && geo.rails.length > 20 && geo.stations.length > 200);
-  assert.equal(new Set(geo.zones.map((z) => z.key)).size, geo.zones.length);
-  for (const s of [...geo.zones, ...geo.districts])
-    for (const r of s.rings) assert.ok(r.length >= 3 && signedArea(r) > 0, s.key);
-  // 每個生活圈、每個行政區都要是自己獨立的一座島
-  for (const group of [geo.zones, geo.districts])
-    for (const a of group) for (const b of group)
-      if (a !== b) for (const p of a.rings.flat()) assert.ok(!b.rings.some((r) => inRing(p[0], p[1], r)), `${a.key} overlaps ${b.key}`);
+const terrain = (map: AnyMap) => JSON.parse(fs.readFileSync(path.join(__dirname, `../public/geo/${map}.json`), "utf-8")) as IslandGeo;
+
+test("every county is an island on the nationwide map", () => {
+  const geo = terrain(TAIWAN);
+  assert.deepEqual(geo.districts.map((d) => d.key).sort(), CITIES.map((c) => c.name).sort());
+  assert.ok(geo.scale > 1 && !geo.zones.length);
+});
+
+for (const { key: map } of [...MAPS, { key: TAIWAN }] as { key: AnyMap }[]) test(`terrain of ${map} has a separate usable island for every area`, () => {
+  const geo = terrain(map), cities = CITIES.filter((c) => c.map === map).map((c) => c.name);
+  if (map !== TAIWAN) assert.deepEqual([...new Set(geo.districts.map((d) => d.city))].sort(), cities.sort());
+  for (const group of [geo.zones, geo.districts]) {
+    assert.equal(new Set(group.map((z) => z.key)).size, group.length);
+    // 每個生活圈、每個行政區都要是自己獨立的一座島
+    const boxes = group.map((s) => { const p = s.rings.flat(), xs = p.map((q) => q[0]), ys = p.map((q) => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; });
+    group.forEach((a, i) => {
+      for (const r of a.rings) assert.ok(r.length >= 3 && signedArea(r) > 0, a.key);
+      group.forEach((b, j) => {
+        if (i === j || boxes[i][0] > boxes[j][2] || boxes[i][2] < boxes[j][0] || boxes[i][1] > boxes[j][3] || boxes[i][3] < boxes[j][1]) return;
+        for (const p of a.rings.flat()) assert.ok(!b.rings.some((r) => inRing(p[0], p[1], r)), `${a.key} overlaps ${b.key}`);
+      });
+    });
+  }
+  // 軌道與車站都在自己的陸地範圍裡
+  const [x0, y0, x1, y1] = geo.box;
+  for (const [x, y] of [...geo.rails.flat(), ...geo.stations.map((s) => s.at)]) assert.ok(x >= x0 - 60 && x <= x1 + 60 && y >= y0 - 60 && y <= y1 + 60);
+});
+
+test("projects without an exact position count and are listed, but get no house", () => {
+  const geo = terrain("north"), d = geo.districts[0], [x, y] = d.rings[0].reduce((q, p) => [q[0] + p[0] / d.rings[0].length, q[1] + p[1] / d.rings[0].length], [0, 0]);
+  const one = (name: string, at: XY | null) => ({ name, city: d.city, district: d.name, price: 50, deals: 9, at });
+  const data = { as_of: null, projects: [one("甲", null), one("乙", [x, y]), one("丙", null)], zones: [], districts: [{ key: d.key, price: 50, deals: 27, projects: [0, 1, 2] }] };
+  const block = buildBlocks(geo, data, "district").find((b) => b.key === d.key)!;
+  assert.deepEqual(block.projects.map((p) => p.name), ["甲", "乙", "丙"]);
+  assert.deepEqual(block.plots.map((p) => p != null), [false, true, false]);
 });
 
 test("zoom levels match ordinary web maps", () => {
@@ -119,7 +144,7 @@ test("street style keeps the tile source, puts rails under road names and drops 
 });
 
 test("terrain height speaks price: one more terrace per 20 萬, same ruler for every island", () => {
-  const geo = JSON.parse(fs.readFileSync(path.join(__dirname, "../public/geo/islands.json"), "utf-8")) as IslandGeo;
+  const geo = terrain("north");
   assert.deepEqual([null, 12, 20, 28, 50, 194].map(tiersFor), [1, 1, 1, 2, 3, 10]);
   const at = (price: number | null, selected: string | null = null) => targetHeight({ key: "a", price }, { selected });
   assert.ok(Math.abs(at(100) / at(50) - 2) < 1e-9 && at(28) > at(null));

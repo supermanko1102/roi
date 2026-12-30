@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { cityByName } from "@/lib/cities";
 import { inRing } from "@/lib/geo";
 import { signedArea, toLngLat, toXY, unitAt, zoomOf, type IslandGeo, type XY } from "@/lib/island-geo";
 import { canAfford, pingFor, priceCeiling } from "@/lib/island-core";
@@ -20,7 +21,9 @@ const SEA = 0x0b4f78, INK = "#10222e", ROOF = "#d8402f", SUN = "#ffcf33";
 const FONT = "'PingFang TC','Noto Sans TC','Microsoft JhengHei',sans-serif";
 const FOV = 26;
 const REF_SCALE = 0.168;
-const BED = { x0: -4500, x1: 6400, y0: -4400, y1: 3400 };   // 海床貼圖涵蓋的範圍
+const SHALLOWS = 900;           // 海床貼圖比陸地多畫這麼寬的淺灘
+/** 走到街道上、或沒有「整片海」可以退回去時,離島後看多寬 */
+const OFFING = 2300;
 
 type RGB = [number, number, number];
 type Tint = [at: number, ...rgb: RGB];
@@ -185,6 +188,8 @@ function raise(mesh: Mesh3, foam: { pos: number[]; dir: number[]; index: number[
 }
 
 type Rect = [x: number, y: number, w: number, h: number];
+/** 牌子原位擠不下時依序試的位置:[左右幾個牌寬, 上下幾個牌高] */
+const ASIDE: XY[] = [[0, -1.1], [-1, 0], [1, 0], [0, 1.6], [-1, -1.1], [1, -1.1], [0, -2.2], [-1, 1.2], [1, 1.2], [0, 2.7], [-1.5, 0], [1.5, 0], [0, -3.3]];
 const clash = (a: Rect, b: Rect) => a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1];
 const within = (x: number, y: number, [rx, ry, w, h]: Rect, pad = 0) => x >= rx - pad && x <= rx + w + pad && y >= ry - pad && y <= ry + h + pad;
 const hitKey = (h: Hit | null) => (h == null ? "" : "area" in h ? `島${h.area}` : refKey(h.project));
@@ -216,10 +221,11 @@ export class IslandWorld {
   private world = new THREE.Group();
   private table = new Float32Array(4);
   private data = new THREE.DataTexture(this.table, 1, 1, THREE.RGBAFormat, THREE.FloatType);
-  private bed: { canvas: HTMLCanvasElement; map: THREE.CanvasTexture };
+  private sea: THREE.Mesh;
+  private bed = { canvas: document.createElement("canvas"), map: null as THREE.CanvasTexture | null, x0: 0, y0: 0, x1: 1, y1: 1 };
   private u = {
     uData: { value: null as THREE.Texture | null }, uExag: { value: 6 }, uUnit: { value: 6 }, uTime: { value: 0 },
-    uCeiling: { value: 50 }, uHouse: { value: 20 }, uClose: { value: 0 }, uMarked: { value: -1 }, uLit: { value: -1 }, uBed: { value: null as THREE.Texture | null },
+    uCeiling: { value: 50 }, uHouse: { value: 20 }, uClose: { value: 0 }, uMarked: { value: -1 }, uLit: { value: -1 }, uBed: { value: null as THREE.Texture | null }, uBedAt: { value: new THREE.Vector4(0, 0, 1, 1) },
     uStreet: { value: 0 }, uLift: { value: 1 },
     uMap: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) as THREE.Texture }, uMapAt: { value: new THREE.Matrix3() }, uMapOn: { value: 0 },
   };
@@ -262,12 +268,28 @@ export class IslandWorld {
     this.sun.shadow.mapSize.setScalar(light ? 1024 : 2048);
     this.sun.shadow.bias = -0.0004;
 
-    const c = document.createElement("canvas");
-    c.width = light ? 1024 : 2048; c.height = Math.round((c.width * (BED.y1 - BED.y0)) / (BED.x1 - BED.x0));
-    this.bed = { canvas: c, map: new THREE.CanvasTexture(c) };
-    this.bed.map.anisotropy = 4;
-    this.u.uBed.value = this.bed.map;
-    this.scene.add(this.ocean());
+    this.sea = this.ocean();
+    this.scene.add(this.sea);
+    this.layBed();
+  }
+
+  /** 換一張圖(全台 ↔ 某一帶):鏡頭留在原來的地點與遠近,只有地形換掉。接著要給新的 blocks */
+  setGeo(geo: IslandGeo) {
+    if (geo === this.geo) return;
+    const k = this.geo.scale / geo.scale;
+    for (const c of [this.cam, this.goal]) { c.x *= k; c.y *= k; c.w *= k; }
+    this.geo = geo; this.landed = null; this.offshore = null; this.anchor = null; this.fitted = false; this.refit = false; this.home = false;
+    this.layBed();
+  }
+  private layBed() {
+    const [x0, y0, x1, y1] = this.geo.box, b = this.bed, c = document.createElement("canvas"), most = this.light ? 1024 : 2048;
+    Object.assign(b, { x0: x0 - SHALLOWS, y0: y0 - SHALLOWS, x1: x1 + SHALLOWS, y1: y1 + SHALLOWS });
+    const W = b.x1 - b.x0, H = b.y1 - b.y0, fit = most / Math.max(W, H);
+    c.width = Math.round(W * fit); c.height = Math.round(H * fit);
+    b.map?.dispose();
+    b.canvas = c; b.map = new THREE.CanvasTexture(c); b.map.anisotropy = 4;
+    this.u.uBed.value = b.map; this.u.uBedAt.value.set(b.x0, b.y0, W, H);
+    this.sea.position.set(b.x0 + W / 2, 0, -(b.y0 + H / 2));   // 海面跟著這一帶走,南部才不會看到海的邊緣
   }
 
   // ── 建場景 ──
@@ -276,15 +298,15 @@ export class IslandWorld {
   private ocean() {
     const g = new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2);
     const m = patch(new THREE.MeshStandardMaterial({ roughness: 0.32, metalness: 0 }), this.u,
-      { head: "varying vec3 vW;", body: "vW = transformed;" },
+      { head: "varying vec3 vW;", body: "vW = (modelMatrix * vec4(transformed, 1.0)).xyz;" },
       {
-        head: `varying vec3 vW; uniform sampler2D uBed;
+        head: `varying vec3 vW; uniform sampler2D uBed; uniform vec4 uBedAt;
           vec2 slope(vec2 p, float t){ float e = 0.35;
             float a = fbm(p + vec2(t*0.32, t*0.21)) + 0.6*fbm(p*2.3 - vec2(t*0.27, -t*0.35));
             float b = fbm(p + vec2(e,0.0) + vec2(t*0.32, t*0.21)) + 0.6*fbm((p+vec2(e,0.0))*2.3 - vec2(t*0.27, -t*0.35));
             float c = fbm(p + vec2(0.0,e) + vec2(t*0.32, t*0.21)) + 0.6*fbm((p+vec2(0.0,e))*2.3 - vec2(t*0.27, -t*0.35));
             return vec2(a-b, a-c)/e; }`,
-        color: `vec2 uvB = vec2((vW.x - ${BED.x0.toFixed(1)})/${(BED.x1 - BED.x0).toFixed(1)}, (-vW.z - ${BED.y0.toFixed(1)})/${(BED.y1 - BED.y0).toFixed(1)});
+        color: `vec2 uvB = (vec2(vW.x, -vW.z) - uBedAt.xy) / uBedAt.zw;
           vec3 bed = texture2D(uBed, uvB).rgb * step(0.002, min(min(uvB.x, 1.0-uvB.x), min(uvB.y, 1.0-uvB.y)));   // 先取樣再遮,邊界才不會多一條線
           vec2 wp = vW.xz / (uUnit * 26.0);
           vec4 road = street(vW.xz);
@@ -308,10 +330,10 @@ export class IslandWorld {
   }
 
   private paintBed(blocks: Block[]) {
-    const { canvas: c, map } = this.bed, g = c.getContext("2d")!, k = c.width / (BED.x1 - BED.x0);
+    const { canvas: c, map, x0, y1 } = this.bed, g = c.getContext("2d")!, k = c.width / (this.bed.x1 - x0);
     const path = (rings: XY[][], close = true) => {
       g.beginPath();
-      for (const r of rings) { r.forEach(([x, y], i) => { const px = (x - BED.x0) * k, py = (BED.y1 - y) * k; if (i) g.lineTo(px, py); else g.moveTo(px, py); }); if (close) g.closePath(); }
+      for (const r of rings) { r.forEach(([x, y], i) => { const px = (x - x0) * k, py = (y1 - y) * k; if (i) g.lineTo(px, py); else g.moveTo(px, py); }); if (close) g.closePath(); }
     };
     g.globalCompositeOperation = "source-over"; g.fillStyle = "#000"; g.fillRect(0, 0, c.width, c.height);
     g.lineJoin = g.lineCap = "round"; g.globalCompositeOperation = "lighter";
@@ -325,7 +347,7 @@ export class IslandWorld {
     g.fillStyle = "rgb(46,0,0)"; g.fill();
     path(this.geo.rails, false);
     g.strokeStyle = "rgb(0,0,120)"; g.lineWidth = Math.max(1.2, 7 * k); g.stroke();
-    map.needsUpdate = true;
+    map!.needsUpdate = true;
   }
 
   setBlocks(blocks: Block[]) {
@@ -465,10 +487,10 @@ export class IslandWorld {
 
   /** 島上的示意房子:近一年成交夠多的建案,散開擺放才不會疊在一起 */
   private buildHomes() {
-    this.homes = this.blocks.flatMap((block, id) => block.projects.map((p, i): Home => ({
-      project: p, key: refKey(p), block, id, at: block.plots[i], tier: this.tierAt(id, block.plots[i]),
+    this.homes = this.blocks.flatMap((block, id) => block.projects.flatMap((p, i): Home[] => { const at = block.plots[i]; return !at ? [] : [{
+      project: p, key: refKey(p), block, id, at, tier: this.tierAt(id, at),
       price: p.price, deals: p.deals, fresh: true, text: `${p.price}`, tone: "plain",
-    })));
+    }]; }));
     this.raiseHomes(this.homes, false);
   }
 
@@ -556,7 +578,7 @@ export class IslandWorld {
       for (let i = 0, tries = 0; i < want && tries < want * 5; tries++) {
         const x = b.box[0] + next() * (b.box[2] - b.box[0]), y = b.box[1] + next() * (b.box[3] - b.box[1]);
         if (!onLand([x, y], b.rings) || !onLand([x + tall, y], b.rings) || !onLand([x - tall, y], b.rings) || !onLand([x, y - tall], b.rings) || !onLand([x, y + tall], b.rings)) continue;
-        if (b.plots.some((p) => Math.hypot(p[0] - x, p[1] - y) < Math.max(3.6, b.gap * 0.7) * 0.8)) continue;
+        if (b.plots.some((p) => p != null && Math.hypot(p[0] - x, p[1] - y) < Math.max(3.6, b.gap * 0.7) * 0.8)) continue;
         // 成叢:用低頻雜訊決定哪裡長得密
         if (Math.sin(x * 0.05 + id) * Math.cos(y * 0.043 + id * 2.1) + next() * 1.3 < 0.25) continue;
         trees.push(x, -y, id, tall * (0.65 + next() * 0.8)); kinds.push(next(), next(), this.tierAt(id, [x, y])); i++;
@@ -635,17 +657,22 @@ export class IslandWorld {
   private padTo = { right: 0, bottom: 0 };
   private get shift(): XY { return [this.pad.right / 2, this.pad.bottom / 2 - this.size.h * 0.06]; }   // 中心略往下,上方留給高的島
   /** 整片海:有標價的島剛好都入鏡 */
-  private seaView(): Camera {
-    const priced = this.blocks.filter((b) => b.price != null), all = priced.length ? priced : this.blocks;
-    const x0 = Math.min(...all.map((b) => b.box[0])), y0 = Math.min(...all.map((b) => b.box[1])), x1 = Math.max(...all.map((b) => b.box[2])), y1 = Math.max(...all.map((b) => b.box[3]));
+  private seaView(some = this.blocks): Camera {
+    const priced = some.filter((b) => b.price != null);
+    return this.wholeBox((priced.length ? priced : some).map((b) => b.box));
+  }
+  private wholeBox(all: IslandGeo["box"][]): Camera {
+    const x0 = Math.min(...all.map((b) => b[0])), y0 = Math.min(...all.map((b) => b[1])), x1 = Math.max(...all.map((b) => b[2])), y1 = Math.max(...all.map((b) => b[3]));
     const W = this.size.w - this.padTo.right, H = this.size.h - this.padTo.bottom;
     const wide = (x1 - x0) / (W * 0.95), high = ((y1 - y0) * 0.8) / (H * 0.74);
     return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 - (y1 - y0) * 0.05, w: this.reach * Math.max(high, wide) };
   }
-  private get ceil() { return this.blocks.length ? Math.max(3000, this.seaView().w * 1.15) : 7600; }
-  private get floor() { return this.streets ? this.reach * unitAt(MAX_ZOOM) : this.landed ? 60 : 160; }
+  /** 最遠看到哪裡。一帶的圖要比整片陸地再遠一點才算縮到底,跟「放大到剛好裝滿就換進來」拉開,才不會兩張圖來回跳 */
+  private get ceil() { return this.blocks.length ? Math.max(this.seaView().w * 1.15, this.streets ? 3000 : 0, this.streets && this.geo.scale === 1 ? this.wholeBox([this.geo.box]).w * 1.15 : 0) : Infinity; }
+  private get floor() { return this.geo.scale > 1 ? 160 : this.streets ? this.widthAt(MAX_ZOOM) : this.landed ? 60 : 160; }
   /** 畫面寬 w 相當於一般網路地圖的第幾級 */
-  private zoomAt(w: number) { return this.size.w ? zoomOf(w / this.reach) : 0; }
+  private zoomAt(w: number) { return this.size.w ? zoomOf((w * this.geo.scale) / this.reach) : 0; }
+  private widthAt(zoom: number) { return (this.reach * unitAt(zoom)) / this.geo.scale; }
   /** 現在畫面上用的是哪一批房子 */
   private get shown() { return this.u.uStreet.value > 0.5 ? this.town : this.homes; }
 
@@ -654,17 +681,24 @@ export class IslandWorld {
     this.start = at;
     if (!this.size.w) return;
     this.start = null;
-    const [x, y] = toXY(at.lng, at.lat);
-    this.fly({ x, y, w: this.reach * unitAt(at.zoom) });
+    const [x, y] = toXY(at.lng, at.lat), k = this.geo.scale;
+    this.fly({ x: x / k, y: y / k, w: this.widthAt(at.zoom) });
     this.cam = { ...this.goal };
   }
   /** 飛到某個地點上空 */
-  approach(at: XY, zoom: number) { this.fly({ x: at[0], y: at[1], w: this.reach * unitAt(Math.max(zoom, this.zoomAt(this.goal.w))) }); }
+  approach(at: XY, zoom: number) { const k = this.geo.scale; this.fly({ x: at[0] / k, y: at[1] / k, w: this.widthAt(Math.max(zoom, this.zoomAt(this.goal.w))) }); }
+  /** 把某幾座島(一個縣市)收進畫面 */
+  frame(show: (b: Block) => boolean) {
+    const some = this.blocks.filter(show);
+    if (some.length) this.fly(this.seaView(some));
+  }
+  /** 退到看得見整張圖 */
+  overview() { this.landed = null; this.offshore = null; this.anchor = null; this.fitted = false; this.refit = false; this.home = true; this.thicken(null); }
 
   fly(view: Camera) {
     this.anchor = null; this.fitted = false; this.refit = false; this.home = false;
     this.goal = {
-      x: Math.max(-4000, Math.min(5200, view.x)), y: Math.max(-3400, Math.min(2600, view.y)),
+      x: Math.max(this.geo.box[0], Math.min(this.geo.box[2], view.x)), y: Math.max(this.geo.box[1], Math.min(this.geo.box[3], view.y)),
       w: Math.max(this.floor, Math.min(this.ceil, view.w)),
     };
   }
@@ -673,7 +707,7 @@ export class IslandWorld {
     if (b?.key === this.landed?.key) { this.landed = b; return; }
     if (b) {
       const street = this.zoomAt(this.goal.w) >= STREET_ZOOM;
-      this.offshore ??= street ? { x: b.cx, y: b.cy, w: 2300 } : this.home ? "home" : { ...this.goal };
+      this.offshore ??= street ? { x: b.cx, y: b.cy, w: OFFING } : this.home ? "home" : { ...this.goal };
       this.landed = b; this.refit = true; this.thicken(b);
       return;
     }
@@ -683,7 +717,7 @@ export class IslandWorld {
   leave() {
     this.landed = null; this.turnTo = 0; this.thicken(null);
     if (this.offshore === "home") this.home = true;
-    else this.fly(this.offshore ?? (this.cam.w < 2300 ? { x: this.cam.x, y: this.cam.y, w: 2300 } : this.goal));
+    else this.fly(this.offshore ?? (this.cam.w < OFFING ? { x: this.cam.x, y: this.cam.y, w: OFFING } : this.goal));
     this.offshore = null;
   }
   private fitWidth(b: Block) {
@@ -703,7 +737,7 @@ export class IslandWorld {
       const inside = (b: Block) => here[0] >= b.box[0] && here[0] <= b.box[2] && here[1] >= b.box[1] && here[1] <= b.box[3] && onLand(here, b.rings);
       if (zoom >= STREET_ZOOM && !(this.landed && inside(this.landed))) {
         const b = this.blocks.find(inside);
-        if (b) { this.offshore ??= { x: b.cx, y: b.cy, w: 2300 }; this.landed = b; this.thicken(b); }
+        if (b) { this.offshore ??= { x: b.cx, y: b.cy, w: OFFING }; this.landed = b; this.thicken(b); }
       } else if (this.landed && zoom < STREET_FADE[0] && this.cam.w > this.fitWidth(this.landed) * 2) {
         this.landed = null; this.offshore = null; this.thicken(null);
       }
@@ -711,7 +745,16 @@ export class IslandWorld {
     const W = this.size.w - this.pad.right, H = this.size.h - this.pad.bottom;   // 只算沒被面板蓋住的地方
     const corners = [[0, 0], [W, 0], [0, H], [W, H]].map(([px, py]) => { const [gx, gy] = this.ground(px, py, this.cam.w); return toLngLat(here[0] + gx, here[1] + gy); });
     const lngs = corners.map((c) => c[0]), lats = corners.map((c) => c[1]), [lng, lat] = toLngLat(...here);
-    return { lng, lat, zoom, bounds: [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)], streets: this.streets != null && zoom >= STREET_ZOOM, area: this.landed?.key ?? null };
+    return { lng, lat, zoom, bounds: [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)], streets: this.streets != null && zoom >= STREET_ZOOM, area: this.landed?.key ?? null, ...this.crossing(here) };
+  }
+  /** 縮放到該換一張圖了嗎:全台圖上某一帶已經佔滿畫面 → 換進那一帶;在一帶裡縮到底 → 換回全台 */
+  private crossing([x, y]: XY): Pick<View, "into" | "out"> {
+    if (this.geo.scale === 1) return { into: null, out: this.streets != null && !this.home && !this.landed && this.cam.w >= this.ceil * 0.97 };
+    const gap = (b: Block) => Math.hypot(Math.max(b.box[0] - x, 0, x - b.box[2]), Math.max(b.box[1] - y, 0, y - b.box[3]));
+    const nearest = this.blocks.reduce<Block | null>((a, b) => (!a || gap(b) < gap(a) || (gap(b) === gap(a) && b.area < a.area) ? b : a), null);
+    const map = nearest && cityByName(nearest.city)?.map;
+    if (!map) return { into: null, out: false };
+    return { into: this.cam.w <= this.wholeBox(this.blocks.filter((b) => cityByName(b.city)?.map === map).map((b) => b.box)).w * 0.9 ? map : null, out: false };
   }
   get streetStatus(): StreetStatus { return this.streets?.status ?? "off"; }
 
@@ -772,8 +815,8 @@ export class IslandWorld {
     if (Math.abs(this.goal.w / this.cam.w - 1) > 0.002) moving = true; else this.cam.w = this.goal.w;
     if (this.anchor) {
       const { px, py, at } = this.anchor, [gx, gy] = this.ground(px, py, this.cam.w);
-      this.goal.x = this.cam.x = Math.max(-4000, Math.min(5200, at[0] - gx));
-      this.goal.y = this.cam.y = Math.max(-3400, Math.min(2600, at[1] - gy));
+      this.goal.x = this.cam.x = Math.max(this.geo.box[0], Math.min(this.geo.box[2], at[0] - gx));
+      this.goal.y = this.cam.y = Math.max(this.geo.box[1], Math.min(this.geo.box[3], at[1] - gy));
       if (!moving) this.anchor = null;
     }
     const near = this.goal.w / 5000;
@@ -894,16 +937,19 @@ export class IslandWorld {
     g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
     this.tags = []; this.doors = [];
     const exag = this.u.uExag.value, unit = this.u.uUnit.value, taken: Rect[] = [...this.covered];
-    /** 立牌:白底字牌+一根細桿插在 (x, foot) */
-    const sign = (text: string, x: number, foot: number, o: { size: number; bg?: string; fg: string; hit?: Hit; pole?: number; halo?: string }) => {
+    /** 立牌:白底字牌+一根細桿插在 (footX, foot)。aside=原位擠不下時可以往旁邊挪,用斜桿連回島上 */
+    const sign = (text: string, footX: number, foot: number, o: { size: number; bg?: string; fg: string; hit?: Hit; pole?: number; halo?: string; aside?: boolean }) => {
       g.font = `700 ${o.size}px ${FONT}`;
-      const w = g.measureText(text).width + (o.bg ? 14 : 6), h = o.size * 1.64, y = foot - (o.pole ?? 0) - h / 2;
-      const rect: Rect = [x - w / 2, y - h / 2, w, h];
-      if (rect[0] < 4 || rect[0] + w > W - 4 || rect[1] < 4 || rect[1] + h > H - 4 || taken.some((t) => clash(rect, t))) return false;
+      const w = g.measureText(text).width + (o.bg ? 14 : 6), h = o.size * 1.64;
+      const free = ([x, y]: XY): boolean => x - w / 2 >= 4 && x + w / 2 <= W - 4 && y - h / 2 >= 4 && y + h / 2 <= H - 4 && !taken.some((t) => clash([x - w / 2, y - h / 2, w, h], t));
+      const home: XY = [footX, foot - (o.pole ?? 0) - h / 2], out = w / 2 + 16;
+      const spot = [home, ...(o.aside ? ASIDE.map(([dx, dy]): XY => [footX + dx * out, home[1] + dy * h]) : [])].find(free);
+      if (!spot) return false;
+      const [x, y] = spot, rect: Rect = [x - w / 2, y - h / 2, w, h], moved = spot !== home;
       taken.push(rect);
       if (o.hit) this.tags.push({ rect, hit: o.hit });
       if (o.bg) {
-        if (o.pole) { g.strokeStyle = o.bg; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y + h / 2); g.lineTo(x, foot); g.stroke(); }
+        if (o.pole) { g.strokeStyle = o.bg; g.lineWidth = 2; g.beginPath(); g.moveTo(moved ? Math.max(rect[0] + 4, Math.min(rect[0] + w - 4, footX)) : x, y < foot ? y + h / 2 : y - h / 2); g.lineTo(footX, foot); g.stroke(); }
         g.fillStyle = o.bg; g.beginPath(); g.roundRect(...rect, 3); g.fill();
       }
       if (o.halo) { g.strokeStyle = o.halo; g.lineWidth = 4; g.strokeText(text, x, y + 1); }
@@ -956,24 +1002,26 @@ export class IslandWorld {
       return;
     }
     const rank = (b: Block) => (hover && "area" in hover && hover.area === b.key ? 1e6 : 0) + (b.price != null ? 1e4 : 0) + (canAfford(b.price, budget, ping) ? 1e3 : 0) + b.projects.length;
-    // 買得起的插白牌子;超出預算的只在島上寫字,退到後面去
-    let left = Math.round(W / 45);
-    for (const b of [...this.blocks].sort((m, n) => rank(n) - rank(m))) {
+    // 買得起的插白牌子;超出預算的只在島上寫字,退到後面去。
+    // 全台圖只有二十來個縣市,每個都要看得到:小島先選位置,擠不下就挪到旁邊
+    const whole = this.geo.scale > 1, order = whole ? (m: Block, n: Block) => rank(n) - rank(m) > 9e5 ? 1 : rank(m) - rank(n) > 9e5 ? -1 : m.area - n.area : (m: Block, n: Block) => rank(n) - rank(m);
+    let left = whole ? Infinity : Math.round(W / 45);
+    for (const b of [...this.blocks].sort(order)) {
       if (!left) break;
       const lit = hover && "area" in hover && hover.area === b.key;
       if (b.price == null && !lit) continue;
       const ok = canAfford(b.price, budget, ping), p = this.at(b.cx, b.cy, b.z * exag), hit = { area: b.key };
       const value = b.price == null ? "成交太少" : `${input.height === "price" ? Math.round(b.price) : Math.floor(pingFor(budget, b.price))}`;
       const placed = lit ? sign(`${b.label} ${value}`, p.x, p.y, { size: 16, bg: SUN, fg: INK, hit, pole: 12 })
-        : ok ? sign(`${b.label} ${value}`, p.x, p.y, { size: 13, bg: "#fff", fg: INK, hit, pole: 9 })
-        : sign(`${b.label} ${value}`, p.x, p.y, { size: 12, fg: "#5d5236", hit, halo: "rgba(248,240,216,.85)" });
+        : ok ? sign(`${b.label} ${value}`, p.x, p.y, { size: 13, bg: "#fff", fg: INK, hit, pole: 9, aside: whole })
+        : sign(`${b.label} ${value}`, p.x, p.y, whole ? { size: 13, bg: "#f6ecce", fg: "#5d5236", hit, pole: 9, aside: true } : { size: 12, fg: "#5d5236", hit, halo: "rgba(248,240,216,.85)" });
       if (placed) left--;
     }
   }
 
   dispose() {
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); o.customDepthMaterial?.dispose(); } });
-    this.streets?.dispose(); this.data.dispose(); this.bed.map.dispose(); this.sun.shadow.map?.dispose();
+    this.streets?.dispose(); this.data.dispose(); this.bed.map?.dispose(); this.sun.shadow.map?.dispose();
     this.renderer.dispose();
   }
 }

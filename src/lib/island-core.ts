@@ -16,9 +16,11 @@ export type IslandProject = {
   name: string; city: string; district: string;
   price: number;                  // 近一年一坪成交中位價(萬)
   deals: number;                  // 近一年成交筆數
-  at: XY;
+  at: XY | null;                  // null=登錄地址只寫到路名,標不出位置:算進行政區行情、列在清單,地圖上不畫房子
 };
 export type IslandArea = { key: string; price: number | null; deals: number; projects: number[] };
+/** 搜尋得到的地名(全台一份) */
+export type Place = { kind: "city" | "district" | "zone"; key: string; name: string; city: string; price: number | null };
 export type IslandsPayload = { as_of: string | null; projects: IslandProject[]; zones: IslandArea[]; districts: IslandArea[] };
 
 /** 以成交筆數加權的中位價;樣本不足時 price 為 null(島還在,只是不標價) */

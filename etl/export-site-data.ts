@@ -7,9 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { desc, eq } from "drizzle-orm";
 import { AGE_BANDS } from "../src/lib/age";
-import { CITY_NAMES } from "../src/lib/cities";
+import { CITIES, CITY_NAMES, MAPS } from "../src/lib/cities";
 import { ROOM_BANDS } from "../src/lib/rooms";
-import { SITE_FILES, detailKey, pointsFile } from "../src/lib/site-data";
+import { SITE_FILES, detailKey, islandsFile, pointsFile } from "../src/lib/site-data";
 import { db, district_band_stats, etl_runs, pool, projects, zone_band_stats } from "./site/db";
 import { loadIslands } from "./site/islands";
 import { loadUnifiedPoints, toFeatureCollection } from "./site/points";
@@ -55,7 +55,7 @@ async function zones() {
 
 async function main() {
   const started = Date.now();
-  fs.rmSync(path.join(OUT, "projects"), { recursive: true, force: true });  // 已下架的建案不留舊檔
+  for (const dir of ["projects", "points", "islands"]) fs.rmSync(path.join(OUT, dir), { recursive: true, force: true });  // 已下架的不留舊檔
   const metrics = await getProjectMetrics();
   const list = await db.select({
     name: projects.name, city: projects.city, district: projects.district,
@@ -84,12 +84,18 @@ async function main() {
   write(SITE_FILES.projectIndex, list.filter((p) => !p.is_demo && p.district).map(({ lat, is_demo, unit_price, ...p }) => ({
     ...p, geo: lat != null, unit_price: facts.get(projectKey(p.city, p.district, p.name))!.headline.price,
   })));
-  write(SITE_FILES.islands, await loadIslands(facts));
+  const { maps, places } = await loadIslands(facts);
+  for (const [map, payload] of maps) write(islandsFile(map), payload);
+  write(SITE_FILES.places, places);
   write(SITE_FILES.districts, await districts());
   write(SITE_FILES.zones, await zones());
   write(SITE_FILES.stations, geojson("stations"));
   write(SITE_FILES.railLines, geojson("rail-lines"));
-  for (const rooms of [undefined, ...ROOM_BANDS]) write(pointsFile(rooms), toFeatureCollection(await loadUnifiedPoints({ rooms, kind: "presale" }), facts, metrics, rooms));
+  const mapOf = new Map(CITIES.map((c) => [c.name, c.map]));
+  for (const rooms of [undefined, ...ROOM_BANDS]) {
+    const all = await loadUnifiedPoints({ rooms, kind: "presale" });
+    for (const { key } of MAPS) write(pointsFile(key, rooms), toFeatureCollection(all.filter((p) => mapOf.get(p.city) === key), facts, metrics, rooms));
+  }
   const [run] = await db.select({ id: etl_runs.id, git_sha: etl_runs.git_sha, completed_at: etl_runs.completed_at, metrics: etl_runs.metrics })
     .from(etl_runs).where(eq(etl_runs.status, "success")).orderBy(desc(etl_runs.completed_at)).limit(1);
   if (run) write(SITE_FILES.health, run);

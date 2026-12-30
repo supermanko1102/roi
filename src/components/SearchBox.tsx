@@ -4,7 +4,7 @@ import type { SearchSuggestion } from "@/lib/map-types";
 import { cn } from "@/lib/utils";
 
 const KIND: Record<SearchSuggestion["kind"], string> = {
-  project: "建案", district: "行政區", zone: "生活圈",
+  project: "建案", city: "縣市", district: "行政區", zone: "生活圈",
 };
 
 /** 搜尋框+下拉建議:選中即導航 */

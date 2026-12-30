@@ -30,7 +30,7 @@ export async function collectQualityMetrics(db: Db, fallbackHits?: number): Prom
       (SELECT count(*)::int FROM zone_band_stats) AS zone_band_stats,
       (SELECT max(deal_date) FROM sale_deals) AS latest_sale,
       (SELECT max(deal_date) FROM presale_deals) AS latest_presale,
-      (SELECT count(*)::int FROM geocode_cache) AS geocode_total,
+      (SELECT count(*)::int FROM geocode_cache WHERE addr_key NOT LIKE 'tried|%') AS geocode_total,
       (SELECT count(*)::int FROM geocode_cache WHERE precision IN ('door', 'cross')) AS geocode_precise,
       (SELECT count(*)::int FROM geocode_cache
        WHERE addr_key LIKE 'proj|%' AND precision IN ('door', 'cross')) AS project_precise,

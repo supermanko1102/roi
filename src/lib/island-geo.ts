@@ -1,5 +1,5 @@
 // 島圖的平面座標:以 ORIGIN 為原點、10 公尺為單位的整數,x 向東、y 向北。
-// 北北桃範圍只有幾十公里,用等距近似就夠準,也讓地形檔小一半。
+// 等距近似:離原點越遠東西向差越多,到屏東約 2%,而所有東西都用同一把尺,彼此的相對位置不受影響。
 export const ORIGIN = { lng: 121.4, lat: 25.03 };
 const KX = 111.32 * Math.cos((ORIGIN.lat * Math.PI) / 180) * 100;
 const KY = 110.95 * 100;
@@ -14,9 +14,12 @@ const UNIT_AT_0 = (360 * KX) / 512;
 export const zoomOf = (unit: number) => Math.log2(UNIT_AT_0 / unit);
 export const unitAt = (zoom: number) => UNIT_AT_0 / 2 ** zoom;
 
-/** public/geo/islands.json(由 etl/build-island-geo.ts 產生):只有形狀,沒有任何會變動的數字 */
+/** public/geo/{map}.json(由 etl/build-island-geo.ts 產生):只有形狀,沒有任何會變動的數字 */
 export type IslandShape = { key: string; name: string; city: string; district: string; rings: XY[][] };
 export type IslandGeo = {
+  /** 檔裡的 1 單位相當於幾個 10 公尺。全台那張縮小 8 倍,跟各地區的圖一樣大,同一套地形、海浪、鏡頭直接沿用 */
+  scale: number;
+  box: [x0: number, y0: number, x1: number, y1: number];   // 陸地範圍
   land: XY[][];                   // 真實海岸線與區界(海床用)
   zones: IslandShape[];
   districts: IslandShape[];

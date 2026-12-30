@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { cityByName } from "@/lib/cities";
 import { buildBlocks, onLand, type Block } from "@/lib/island-blocks";
 import { BUDGET, PING, type IslandProject, type IslandsPayload } from "@/lib/island-core";
 import { toXY, type IslandGeo } from "@/lib/island-geo";
@@ -17,8 +18,9 @@ export default function IslandStage({ city, district, name, lng, lat, price }: {
   const [data, setData] = useState<IslandsPayload | null>(null);
   useEffect(() => {
     const get = (url: string) => fetch(url).then((r) => { if (!r.ok) throw new Error(url); return r.json(); });
-    Promise.all([get("/geo/islands.json"), get("/api/islands")]).then(([g, d]) => { setGeo(g); setData(d); }).catch(() => { /* 沒有島圖,頁面照樣可讀 */ });
-  }, []);
+    const map = cityByName(city)?.map;
+    if (map) Promise.all([get(`/geo/${map}.json`), get(`/api/islands?map=${map}`)]).then(([g, d]) => { setGeo(g); setData(d); }).catch(() => { /* 沒有島圖,頁面照樣可讀 */ });
+  }, [city]);
 
   const scene = useMemo(() => {
     if (!geo || !data) return null;

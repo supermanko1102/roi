@@ -14,10 +14,29 @@ from psycopg import Connection
 
 from .config import get_settings
 
+# 與 src/lib/cities.ts 的 code 相同
 CITY_BUILDCASE_FILES = {
     "臺北市": "a_lvr_buildcase.csv",
+    "臺中市": "b_lvr_buildcase.csv",
+    "基隆市": "c_lvr_buildcase.csv",
+    "臺南市": "d_lvr_buildcase.csv",
+    "高雄市": "e_lvr_buildcase.csv",
     "新北市": "f_lvr_buildcase.csv",
+    "宜蘭縣": "g_lvr_buildcase.csv",
     "桃園市": "h_lvr_buildcase.csv",
+    "嘉義市": "i_lvr_buildcase.csv",
+    "新竹縣": "j_lvr_buildcase.csv",
+    "苗栗縣": "k_lvr_buildcase.csv",
+    "南投縣": "m_lvr_buildcase.csv",
+    "彰化縣": "n_lvr_buildcase.csv",
+    "新竹市": "o_lvr_buildcase.csv",
+    "雲林縣": "p_lvr_buildcase.csv",
+    "嘉義縣": "q_lvr_buildcase.csv",
+    "屏東縣": "t_lvr_buildcase.csv",
+    "花蓮縣": "u_lvr_buildcase.csv",
+    "臺東縣": "v_lvr_buildcase.csv",
+    "金門縣": "w_lvr_buildcase.csv",
+    "澎湖縣": "x_lvr_buildcase.csv",
 }
 BUILDCASE_URL = (
     "https://plvr.land.moi.gov.tw/Download"

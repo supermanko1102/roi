@@ -58,6 +58,12 @@ async function tdx(token: string, url: string): Promise<any> {
   }
 }
 
+// 各家自己的線名只寫「綠線」「環狀線」,跨縣市會撞名
+const OPERATOR_LINE: Record<string, (name: string) => string> = {
+  TYMC: () => "機場捷運", TMRT: () => "台中捷運綠線", KLRT: () => "高雄輕軌",
+  KRTC: (name) => (/橘|O/.test(name) ? "高雄捷運橘線" : "高雄捷運紅線"),
+};
+
 type Feat = {
   name: string; line: string; status: "operating" | "construction";
   kind: "station" | "interchange"; lat: number; lng: number;
@@ -97,7 +103,6 @@ async function main() {
   const token = await tdxToken(env);
 
   // 各市捷運:StationOfLine 給站↔線對應、Line 給線名、Station 給座標
-  // TYMC 只營運機場線,線名沿用產品慣稱「機場捷運」
   for (const city of CITIES) {
     for (const op of city.metroOperators ?? []) {
       const base = "https://tdx.transportdata.tw/api/basic/v2/Rail/Metro";
@@ -109,7 +114,7 @@ async function main() {
       const pos = new Map<string, any>(stations.map((s: any) => [s.StationID, s.StationPosition]));
       let n = 0;
       for (const l of sol) {
-        const ln = op === "TYMC" ? "機場捷運" : (lineName.get(l.LineID) ?? l.LineID);
+        const ln = OPERATOR_LINE[op]?.(lineName.get(l.LineID) ?? l.LineID) ?? lineName.get(l.LineID) ?? l.LineID;
         for (const s of l.Stations ?? []) {
           const p = pos.get(s.StationID);
           feats.push({
@@ -136,6 +141,17 @@ async function main() {
     if (inBox(f)) { feats.push(f); traN++; }
   }
   console.log(`台鐵(bbox 內)${traN} 站`);
+
+  // 高鐵:桃園、左營等站已經有同名的捷運站,就不重複標
+  const thsr = await tdx(token, "https://tdx.transportdata.tw/api/basic/v2/Rail/THSR/Station?%24format=JSON");
+  let thsrN = 0;
+  for (const s of thsr) {
+    const lat = s.StationPosition?.PositionLat, lng = s.StationPosition?.PositionLon;
+    if (feats.some((f) => /高鐵/.test(f.name) && Math.hypot(f.lat - lat, f.lng - lng) < 0.006)) continue;
+    feats.push({ name: `高鐵${s.StationName?.Zh_tw}站`, line: "高鐵", status: "operating", kind: "station", lat, lng });
+    thsrN++;
+  }
+  console.log(`高鐵 ${thsrN} 站`);
 
   // 施工中站點(綠線 G/GE 編號、機捷延伸 A14/A23):TDX 無施工中路網,用 OSM
   try {

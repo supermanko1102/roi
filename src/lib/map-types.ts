@@ -4,7 +4,7 @@ import type { Stage } from "@/lib/stage";
 /**
  * 前端地圖資料的型別契約。
  * 欄位真相:建案點=lib/points.ts 的 toFeatureCollection、
- * 島形=/geo/islands.json、車站=/api/stations。後端改欄位名時這裡跟著改,tsc 會揪出所有引用點。
+ * 島形=/geo/{map}.json、車站=/api/stations。後端改欄位名時這裡跟著改,tsc 會揪出所有引用點。
  */
 
 /** 建案點位屬性(選配欄位後端輸出時會省略) */
@@ -40,7 +40,7 @@ export type TransportStop = { name: string; line: string; status: string; kind: 
 
 /** 搜尋下拉建議:選中後直接飛到目標(建案打開詳情、行政區/生活圈登島) */
 export type SearchSuggestion = {
-  kind: "project" | "district" | "zone";
+  kind: "project" | "city" | "district" | "zone";
   key: string;
   label: string;
   sub?: string;

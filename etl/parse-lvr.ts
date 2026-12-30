@@ -17,6 +17,7 @@ import { assertReplacementSafe } from "./replacement-safety";
 const PING = 3.305785; // m² per 坪
 const DL = path.join(import.meta.dirname, "downloads");
 const BATCH = 500;
+const TINY = 30; // 小縣市的一旬可能整份都沒有房屋成交;列數這麼少才當作正常,其他一律視為檔案異常
 
 async function insertBatched<T>(insert: (chunk: T[]) => Promise<unknown>, rows: T[]) {
   for (let i = 0; i < rows.length; i += BATCH) await insert(rows.slice(i, i + BATCH));
@@ -144,11 +145,13 @@ async function main() {
         }
         const [{ n: previous }] = await db.select({ n: count() }).from(sale_deals)
           .where(and(eq(sale_deals.raw_season, season), eq(sale_deals.city, city.name)));
-        assertReplacementSafe(`[${season}] ${city.display} 買賣`, previous, out.length, allowEmpty);
-        await db.transaction(async (tx) => {
-          await tx.delete(sale_deals).where(scope(sale_deals.raw_season, sale_deals.city));
-          await insertBatched((c) => tx.insert(sale_deals).values(c), out);
-        });
+        if (out.length || previous || rows.length >= TINY) {
+          assertReplacementSafe(`[${season}] ${city.display} 買賣`, previous, out.length, allowEmpty);
+          await db.transaction(async (tx) => {
+            await tx.delete(sale_deals).where(scope(sale_deals.raw_season, sale_deals.city));
+            await insertBatched((c) => tx.insert(sale_deals).values(c), out);
+          });
+        }
         console.log(`[${season}] ${city.display} 買賣 ${out.length} 筆`);
       }
 
@@ -195,6 +198,7 @@ async function main() {
         }
         const [{ n: previous }] = await db.select({ n: count() }).from(presale_deals)
           .where(and(eq(presale_deals.raw_season, season), eq(presale_deals.city, city.name)));
+        if (!out.length && !previous && rows.length < TINY) { console.log(`[${season}] ${city.display} 預售沒有成交`); continue; }
         assertReplacementSafe(`[${season}] ${city.display} 預售`, previous, out.length, allowEmpty);
         await db.transaction(async (tx) => {
           await tx.delete(presale_deals).where(scope(presale_deals.raw_season, presale_deals.city));

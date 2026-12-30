@@ -24,7 +24,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import AdmZip from "adm-zip";
-import { parse } from "csv-parse/sync";
 import { count, sql } from "drizzle-orm";
 import {
   createDb, communities, physical_communities, community_cases, building_community,
@@ -32,6 +31,7 @@ import {
 import { CITIES } from "../src/lib/cities";
 import { normAddrKey, normPermitNo } from "./addr";
 import { linksToKeep, permitDatesToKeep, type DoorLink } from "./keep-links";
+import { readCsv } from "./lvr-fields";
 import { assertReplacementSafe } from "./replacement-safety";
 
 const DL = path.join(import.meta.dirname, "downloads");
@@ -57,13 +57,6 @@ const rocDate = (s?: string): string | null => {
 };
 const col = (headers: string[], ...keys: string[]) =>
   headers.findIndex((h) => keys.every((k) => h.includes(k)));
-
-function readCsv(file: string): string[][] {
-  let text = fs.readFileSync(file, "utf-8");
-  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-  const rows: string[][] = parse(text, { relax_column_count: true, skip_empty_lines: true });
-  return rows.filter((_, i) => i !== 1); // 第 2 列是英文表頭
-}
 
 // 「聖亭段305地號」「大湳段二小段12-3地號」→ 段名 + 母-子
 function parseParcelText(s: string): { sec: string; no: string } | null {

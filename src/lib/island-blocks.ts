@@ -1,3 +1,4 @@
+import type { MapKey } from "@/lib/cities";
 import { inRing } from "@/lib/geo";
 import { signedArea, type IslandGeo, type XY } from "@/lib/island-geo";
 import { type IslandHeight, type IslandLevel, type IslandProject, type IslandsPayload } from "@/lib/island-core";
@@ -16,7 +17,7 @@ export type Block = {
   key: string; name: string; label: string; city: string; district: string;
   rings: XY[][]; box: [number, number, number, number]; cx: number; cy: number; area: number;
   price: number | null; deals: number; projects: IslandProject[];
-  plots: XY[];                  // 每個建案的房子位置(與 projects 同序,稍微散開才不會疊在一起)
+  plots: (XY | null)[];         // 每個建案的房子位置(與 projects 同序,稍微散開才不會疊在一起);null=標不出位置
   rails: XY[][]; stations: { name: string; open: boolean; at: XY }[];
   z: number;                    // 目前高度(動畫中會變)
   gap: number;                  // 島上房子之間的距離,決定房子蓋多大
@@ -46,6 +47,8 @@ export type View = {
   bounds: [west: number, south: number, east: number, north: number];
   streets: boolean;             // 已經近到看得到街道
   area: string | null;          // 人在哪座島上
+  into: MapKey | null;          // 全台圖上已經放大到這一帶
+  out: boolean;                 // 在一帶裡已經縮到底
 };
 
 const boxOf = (rings: XY[][]): [number, number, number, number] => {
@@ -97,14 +100,17 @@ export function buildBlocks(geo: IslandGeo, data: IslandsPayload, level: IslandL
     const a = stats.get(s.key), main = boxOf([s.rings[0]]), box = boxOf(s.rings);
     const area = s.rings.reduce((sum, r) => sum + signedArea(r), 0);
     const projects = (a?.projects ?? []).map((i) => data.projects[i]);
+    const sites = projects.flatMap((p) => (p.at ? [p.at] : []));
     const span = Math.max(box[2] - box[0], box[3] - box[1]);
-    const gap = Math.min(0.62 * Math.sqrt(area / Math.max(1, projects.length)), span * 0.1);
+    const gap = Math.min(0.62 * Math.sqrt(area / Math.max(1, sites.length)), span * 0.1);
+    const spots = spread(sites.map((at) => ashore(at, s.rings).at), s.rings, gap);
+    let next = 0;
     return {
       key: s.key, name: s.name, label: s.name.replace("重劃區", "").replace("新市鎮", ""),
       city: s.city, district: s.district, rings: s.rings, box, area,
       cx: (main[0] + main[2]) / 2, cy: (main[1] + main[3]) / 2,
       price: a?.price ?? null, deals: a?.deals ?? 0, projects, gap,
-      plots: spread(projects.map((p) => ashore(p.at, s.rings).at), s.rings, gap),
+      plots: projects.map((p) => (p.at ? spots[next++] : null)),
       rails: [], stations: [], z: 0,
     };
   }).sort((a, b) => b.cy - a.cy);

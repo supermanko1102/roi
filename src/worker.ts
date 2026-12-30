@@ -6,6 +6,7 @@ import next from "../.open-next/worker.js";
 import { GET as districts } from "./app/api/districts/route";
 import { GET as health } from "./app/api/health/data/route";
 import { GET as islands } from "./app/api/islands/route";
+import { GET as places } from "./app/api/places/route";
 import { GET as points } from "./app/api/points/route";
 import { GET as projectDetail } from "./app/api/project-detail/route";
 import { GET as projectIndex } from "./app/api/project-index/route";
@@ -15,7 +16,7 @@ import { GET as zones } from "./app/api/zones/route";
 import { useBucket, type Bucket } from "./lib/site-data";
 
 const API: Record<string, (req: Request) => Promise<Response>> = {
-  "/api/districts": districts, "/api/health/data": health, "/api/islands": islands, "/api/points": points, "/api/project-detail": projectDetail,
+  "/api/districts": districts, "/api/health/data": health, "/api/islands": islands, "/api/places": places, "/api/points": points, "/api/project-detail": projectDetail,
   "/api/project-index": projectIndex, "/api/rail-lines": railLines, "/api/stations": stations, "/api/zones": zones,
 };
 // 建案頁與 sitemap 要花運算時間產生,而資料一天最多更新一次:讓機房留著用
