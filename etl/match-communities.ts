@@ -31,7 +31,7 @@ import {
 } from "../db/client";
 import { CITIES } from "../src/lib/cities";
 import { normAddrKey, normPermitNo } from "./addr";
-import { linksToKeep, type DoorLink } from "./keep-links";
+import { linksToKeep, permitDatesToKeep, type DoorLink } from "./keep-links";
 import { assertReplacementSafe } from "./replacement-safety";
 
 const DL = path.join(import.meta.dirname, "downloads");
@@ -165,6 +165,14 @@ async function main() {
       }
     }
   }
+
+  // ---- 沿用:這次沒查到使照的備查案,保留上次查到的發照日 ----
+  const previousCaseRows = await db.select({
+    case_no: communities.case_no, permit_no: communities.permit_no, use_issue_date: communities.use_issue_date,
+  }).from(communities);
+  const keptDates = permitDatesToKeep(previousCaseRows, [...cases.values()]);
+  for (const [case_no, date] of keptDates) cases.get(case_no)!.use_issue_date = date;
+  console.log(`[communities] 沿用上次查到的使照日期 ${keptDates.size} 案`);
 
   // ---- 交易側:addr_key → 地號集合(掃所有期別 × 城市) ----
   const addrParcels = new Map<string, Set<string>>();
