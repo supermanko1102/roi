@@ -8,6 +8,8 @@
  * 大型純出租聚落(完工新、租約多、無買賣者)多半是整棟社宅/青年宅,
  * 樂居查不到就跳過,等社宅開放資料管線。
  *
+ * 注意:門牌來源 rent_deals 已於 2026-12 停止更新,清單只涵蓋當時的租約,不會再有新門牌。
+ *
  * 用法:tsx etl/report-unmatched-clusters.ts [--json tmp/leju-candidates.json]
  */
 import fs from "node:fs";

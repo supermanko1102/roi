@@ -7,10 +7,10 @@ import { assertReplacementSafe } from "../etl/replacement-safety";
 
 const metrics = (count: number): EtlRunMetrics => ({
   tables: Object.fromEntries([
-    "sale_deals", "presale_deals", "rent_deals", "projects", "buildings",
+    "sale_deals", "presale_deals", "projects", "buildings",
     "communities", "district_band_stats", "zone_band_stats",
   ].map((name) => [name, count])),
-  latest_deals: { sale: "2026-07-01", presale: "2026-07-01", rent: "2026-07-01" },
+  latest_deals: { sale: "2026-07-01", presale: "2026-07-01" },
   geocode: { total: 100, precise: 60, project_precise: 20 },
   integrity: { orphan_case_links: 0, orphan_building_cases: 0, orphan_entity_links: 0 },
   warnings: [],
@@ -32,6 +32,13 @@ test("quality gate rejects empty or sharply regressed data", () => {
   const result = evaluateQuality(current, metrics(100));
   assert.ok(result.errors.some((error) => error.includes("跌幅超過 30%")));
   assert.ok(result.errors.some((error) => error.includes("倒退")));
+});
+
+test("quality gate ignores lease figures left over from earlier runs", () => {
+  const previous = metrics(100);
+  previous.tables.rent_deals = 80000;
+  previous.latest_deals.rent = "2026-12-01";
+  assert.deepEqual(evaluateQuality(metrics(100), previous), { errors: [], warnings: [] });
 });
 
 test("replacement guard runs before destructive publishes", () => {

@@ -6,7 +6,7 @@ import { createDb, etl_runs, type EtlRunMetrics } from "../db/client";
 type Db = ReturnType<typeof createDb>["db"];
 
 const CORE_TABLES = [
-  "sale_deals", "presale_deals", "rent_deals", "projects", "buildings",
+  "sale_deals", "presale_deals", "projects", "buildings",
   "communities", "district_band_stats", "zone_band_stats",
 ] as const;
 
@@ -23,7 +23,6 @@ export async function collectQualityMetrics(db: Db, fallbackHits?: number): Prom
     SELECT
       (SELECT count(*)::int FROM sale_deals) AS sale_deals,
       (SELECT count(*)::int FROM presale_deals) AS presale_deals,
-      (SELECT count(*)::int FROM rent_deals) AS rent_deals,
       (SELECT count(*)::int FROM projects WHERE is_demo IS NOT TRUE) AS projects,
       (SELECT count(*)::int FROM buildings) AS buildings,
       (SELECT count(*)::int FROM communities) AS communities,
@@ -31,7 +30,6 @@ export async function collectQualityMetrics(db: Db, fallbackHits?: number): Prom
       (SELECT count(*)::int FROM zone_band_stats) AS zone_band_stats,
       (SELECT max(deal_date) FROM sale_deals) AS latest_sale,
       (SELECT max(deal_date) FROM presale_deals) AS latest_presale,
-      (SELECT max(deal_date) FROM rent_deals) AS latest_rent,
       (SELECT count(*)::int FROM geocode_cache) AS geocode_total,
       (SELECT count(*)::int FROM geocode_cache WHERE precision IN ('door', 'cross')) AS geocode_precise,
       (SELECT count(*)::int FROM geocode_cache
@@ -49,7 +47,7 @@ export async function collectQualityMetrics(db: Db, fallbackHits?: number): Prom
   return {
     tables: Object.fromEntries(CORE_TABLES.map((name) => [name, Number(r[name])])),
     latest_deals: {
-      sale: date(r.latest_sale), presale: date(r.latest_presale), rent: date(r.latest_rent),
+      sale: date(r.latest_sale), presale: date(r.latest_presale),
     },
     geocode: {
       total: Number(r.geocode_total), precise: Number(r.geocode_precise),
@@ -75,7 +73,7 @@ export function evaluateQuality(current: EtlRunMetrics, previous: EtlRunMetrics 
     if (before > 0 && count < before * 0.7)
       errors.push(`${table} 從 ${before} 降至 ${count}（跌幅超過 30%）`);
   }
-  for (const source of ["sale", "presale", "rent"]) {
+  for (const source of ["sale", "presale"]) {
     const now = current.latest_deals[source];
     const before = previous?.latest_deals[source];
     if (before && (!now || now < before)) errors.push(`${source} 最新成交日由 ${before} 倒退為 ${now ?? "無"}`);
@@ -98,7 +96,7 @@ export function writeActionsSummary(metrics: EtlRunMetrics, errors: string[], wa
   fs.appendFileSync(target, [
     "## ETL 資料品質\n",
     "| 資料表 | 筆數 |", "|---|---:|", rows,
-    `\n- 最新成交：中古 ${metrics.latest_deals.sale ?? "—"}、預售 ${metrics.latest_deals.presale ?? "—"}、租賃 ${metrics.latest_deals.rent ?? "—"}`,
+    `\n- 最新成交：中古 ${metrics.latest_deals.sale ?? "—"}、預售 ${metrics.latest_deals.presale ?? "—"}`,
     `- Geocode：精確 ${metrics.geocode.precise}/${metrics.geocode.total}、建案 ${metrics.geocode.project_precise}、fallback ${metrics.geocode.fallback_hits ?? "—"}`,
     `- 關聯完整性：case ${metrics.integrity.orphan_case_links}、building case ${metrics.integrity.orphan_building_cases}、entity ${metrics.integrity.orphan_entity_links}`,
     ...(warnings.length ? ["\n### 警告", ...warnings.map((w) => `- ${w}`)] : []),

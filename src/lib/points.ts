@@ -128,14 +128,12 @@ export async function loadUnifiedPoints(opts: { bbox?: Bbox; city?: string; dist
   return pts;
 }
 
-// metrics(key=城市|區|建案名)給定時,建案點附上判讀指標;null 值一律省略以控制 payload
+// metrics(key=城市|區|建案名)給定時,建案點附上近一年成交與解約率;null 值一律省略以控制 payload
 function metricProps(m: ProjectMetrics | undefined) {
   if (!m) return {};
   return {
     ...(m.recent_n > 0 ? { recent_n: m.recent_n } : {}),
     ...(m.last_deal ? { last_deal: m.last_deal } : {}),
-    ...(m.dev != null ? { dev: m.dev, dev_base: m.dev_base, dev_scope: m.dev_scope } : {}),
-    ...(m.yield_pct != null ? { yield_pct: m.yield_pct, yield_src: m.yield_src } : {}),
     ...(m.cancel_rate != null && m.cancel_rate > 0 ? { cancel_rate: m.cancel_rate } : {}),
   };
 }

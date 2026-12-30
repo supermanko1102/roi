@@ -84,12 +84,3 @@ export const ALL_BBOX = CITIES.reduce(
   }),
   { s: Infinity, w: Infinity, n: -Infinity, e: -Infinity },
 );
-
-/** 地圖預設視角:單城市用該市設定;多城市退到能收全部啟用城市的全區視野。 */
-export const DEFAULT_VIEW = CITIES.length === 1
-  ? { longitude: CITIES[0].center[0], latitude: CITIES[0].center[1], zoom: CITIES[0].zoom }
-  : {
-      longitude: (ALL_BBOX.w + ALL_BBOX.e) / 2,
-      latitude: (ALL_BBOX.s + ALL_BBOX.n) / 2,
-      zoom: 10, // 對齊地圖 minZoom,避免預設視角被夾擠出怪動畫
-    };

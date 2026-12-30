@@ -10,7 +10,6 @@ const ALL_STEPS = [
   "etl:communities", "etl:geocode-projects", "etl:geocode-lots", "etl:match-leju", "etl:presale-doors",
   "etl:permit-doors",
   "etl:repair-projects", "etl:zone-bands",
-  "etl:rent-benchmarks", "etl:zone-rents",
 ];
 
 // ETL_STEPS=etl:a,etl:b 只跑指定步驟(手動回填用;非發布日全跑會被 parse 短路擋掉)。
@@ -56,7 +55,7 @@ async function main() {
       // 城市入庫時,後續統計/定位/歸戶全是無效重算,直接提前收工
       if (step === "etl:parse"
           && /內容與同季既有批次完全重複/.test(output)
-          && !/(買賣|預售|租賃) \d+ 筆/.test(output)) {
+          && !/(買賣|預售) \d+ 筆/.test(output)) {
         console.log("[etl-run] 無新資料(MOI 尚未更新),提前收工");
         break;
       }

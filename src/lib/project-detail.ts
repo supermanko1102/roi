@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
-import { db, building_community, communities, presale_deals, projects, rent_deals, sale_deals, contract_materials, contract_material_facts } from "@/lib/db";
+import { db, building_community, communities, presale_deals, projects, sale_deals, contract_materials, contract_material_facts } from "@/lib/db";
 import { ageBand } from "@/lib/age";
 import { getProjectMetrics, projectKey } from "@/lib/project-metrics";
 import { isFirstHandTransfer } from "@/lib/resale";
@@ -11,6 +11,8 @@ export async function loadProjectDetail(city: string, district: string, name: st
   const [p] = await db.select().from(projects)
     .where(and(eq(projects.name, name), eq(projects.city, city), eq(projects.district, district)));
   if (!p) return null;
+  // 租金與投報率推估不對外提供(2026-12 起只做房價實登)
+  const { est_rent, est_roi, est_rent_market, est_roi_market, rent_samples, rent_samples_market, ...project } = p;
 
   // 備查建案可能同名多筆(分期),優先取有完工日(使照 > 首次登記)的那筆
   const comms = await db.select().from(communities)
@@ -169,35 +171,7 @@ export async function loadProjectDetail(city: string, district: string, name: st
     unitDoors = [...merged.values()];
   }
 
-  // 本社區出租行情與租約明細:與轉售同一條歸戶管線(communities → building_community → rent_deals)。
-  // 欄位對齊 drawer-kit 的 RLease,前端直接餵 LeaseTable;中位數也由前端以市場件計算。
-  let rents: {
-    deal_date: string | null; addr: string | null;
-    floor_no: number | null; total_floors: number | null;
-    area_ping: number | null; rooms: number | null; halls: number | null;
-    rental_type: string | null; building_type: string | null; build_year: number | null;
-    monthly_rent: number | null; housing_rent: number | null;
-    parking_rent: number | null; rent_per_ping: number | null;
-    is_social: boolean | null;
-  }[] = [];
-  if (caseNos.length) {
-    const rentRows = await db.selectDistinct({
-      deal_date: rent_deals.deal_date, addr_key: rent_deals.addr_key,
-      floor_no: rent_deals.floor_no, total_floors: rent_deals.total_floors,
-      area_ping: rent_deals.area_ping, rooms: rent_deals.rooms, halls: rent_deals.halls,
-      rental_type: rent_deals.rental_type, building_type: rent_deals.building_type,
-      build_year: rent_deals.build_year,
-      monthly_rent: rent_deals.monthly_rent, housing_rent: rent_deals.housing_rent,
-      parking_rent: rent_deals.parking_rent, rent_per_ping: rent_deals.rent_per_ping,
-      is_social: rent_deals.is_social,
-    }).from(rent_deals)
-      .innerJoin(building_community, eq(building_community.addr_key, rent_deals.addr_key))
-      .where(inArray(building_community.case_no, caseNos))
-      .orderBy(desc(rent_deals.deal_date)).limit(400);
-    rents = rentRows.map(({ addr_key, ...r }) => ({ ...r, addr: stripAddr(addr_key) }));
-  }
-
-  // 轉售/租約是靠門牌歸戶接回本案的:把歸戶方式與信心一併交給前端,讓使用者知道這層對應有多可靠
+  // 轉售是靠門牌歸戶接回本案的:把歸戶方式與信心一併交給前端,讓使用者知道這層對應有多可靠
   const matching = caseNos.length
     ? await db.select({
         method: building_community.match_method,
@@ -213,7 +187,7 @@ export async function loadProjectDetail(city: string, district: string, name: st
     .catch((e) => { console.error("[project-detail] metrics failed", e); return null; });
 
   return {
-    project: p,
+    project,
     metrics,
     community: comm && {
       households: totalHouseholds, street: comm.street, permit_no: comm.permit_no,
@@ -226,7 +200,6 @@ export async function loadProjectDetail(city: string, district: string, name: st
     resales,
     first_hand_excluded: firstHandExcluded,
     unit_doors: unitDoors,
-    rents,
     materials,
     matching,
   };

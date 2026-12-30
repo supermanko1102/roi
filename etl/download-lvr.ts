@@ -12,8 +12,8 @@ import AdmZip from "adm-zip";
 import { CITIES } from "../src/lib/cities";
 
 const OUT = path.join(import.meta.dirname, "downloads");
-// a=中古買賣 b=預售 c=租賃;a_land=買賣交易的坐落地號(社區歸戶用)
-const KINDS = ["a", "b", "c", "a_land"];
+// a=中古買賣 b=預售;a_land=買賣交易的坐落地號(社區歸戶用)。c=租賃 2026-12 起不抓
+const KINDS = ["a", "b", "a_land"];
 const wantedFor = (code: string) => KINDS.map((k) => `${code}_lvr_land_${k}.csv`);
 
 /**

@@ -18,9 +18,9 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
-        seg: "bg-transparent font-bold text-[#53625d] hover:-translate-y-px aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:shadow-[0_2px_7px_rgba(7,60,53,.18)]",
-        head: "border-border bg-white font-bold text-[#53625d] hover:-translate-y-px aria-pressed:border-[#83b3a9] aria-pressed:bg-accent aria-pressed:text-accent-foreground",
-        pill: "rounded-full border-border bg-white font-bold text-[#52615c] aria-pressed:border-teal aria-pressed:bg-teal aria-pressed:text-white",
+        seg: "bg-transparent font-bold text-[#465864] hover:-translate-y-px aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:shadow-[0_2px_7px_rgba(11,63,97,.18)]",
+        head: "border-border bg-white font-bold text-ink hover:bg-foam aria-pressed:border-sun aria-pressed:bg-sun aria-pressed:text-ink",
+        pill: "rounded-full border-border bg-white font-bold text-[#465864] aria-pressed:border-sea aria-pressed:bg-sea aria-pressed:text-white",
       },
       size: {
         default:
@@ -35,7 +35,8 @@ const buttonVariants = cva(
           "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-9",
         seg: "h-9 gap-1 rounded-[9px] px-3 text-xs",
-        pill: "h-auto min-h-[34px] gap-1 px-3 py-1.5 text-[11.5px]",
+        head: "h-11 gap-1 rounded-lg px-4 text-[14.5px]",
+        pill: "h-auto min-h-[34px] gap-1 px-3 py-1.5 text-[13.5px]",
       },
     },
     defaultVariants: {

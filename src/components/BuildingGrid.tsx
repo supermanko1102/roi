@@ -2,10 +2,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { CircleParking, X } from "lucide-react";
 import { fmtP } from "./drawer-kit";
+import { DealRow } from "./DealList";
 import {
   Dialog, DialogClose, DialogContent, DialogTitle,
 } from "@/components/ui/dialog";
 import { getParkingInfo, type DealParkingFields } from "@/lib/deal-parking";
+import { parseStack } from "@/lib/deal-unit";
 
 type GDeal = {
   deal_date: string | null; total_price: number | null; area_ping: number | null;
@@ -15,27 +17,6 @@ type GDeal = {
   floor_no: number | null; unit_id: string | null;
   is_cancelled: boolean | null; cancel_date: string | null;
 };
-
-// 全形轉半形（棟及號常混用 ０-９、Ａ-Ｚ、－ 等全形字元）
-function toHalfWidth(s: string): string {
-  return s.replace(/[！-～]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
-}
-
-// 從「棟及號」解析出棟別與垂直戶別（stack）。
-// 樓層資訊本身不從這裡取（已有 floor_no 欄位），只需把樓層 token 拿掉，
-// 剩餘部分即為戶別，例如 A01-06F號→(棟"", 戶A01)、B棟6-9F號→(棟B, 戶6)、A棟14F-A號→(棟A, 戶A)。
-export function parseStack(raw: string | null): { building: string; stack: string } | null {
-  if (!raw) return null;
-  let s = toHalfWidth(raw).trim().replace(/號$/, "");
-  // 去掉最後一個樓層 token：可帶前導 - / ，多樓層以 . 、 相連（如 1.2.3F）
-  s = s.replace(/[-/]?\d+(?:[.、]\d+)*F(?=[^F]*$)/i, "");
-  const m = s.match(/^(.*?)棟/);
-  const building = m ? `${m[1]}棟` : "";
-  let stack = m ? s.slice(m[0].length) : s;
-  stack = stack.replace(/^[-/.、]+|[-/.、]+$/g, "").trim();
-  if (!building && !stack) return null;
-  return { building, stack };
-}
 
 const rocDate = (iso: string | null) => {
   if (!iso) return "";
@@ -47,7 +28,7 @@ const rocDate = (iso: string | null) => {
 function cellColor(t: number): { bg: string; dark: boolean } {
   const l = 93 - t * 58;            // lightness 93% → 35%
   const sat = 18 + t * 26;          // 稍微增豔避免深色端變灰
-  return { bg: `hsl(168 ${sat}% ${l}%)`, dark: l < 58 };
+  return { bg: `hsl(203 ${sat}% ${l}%)`, dark: l < 58 };
 }
 
 export type GResale = {
@@ -81,22 +62,22 @@ function ParkingSummary({ deal }: { deal: DealParkingFields }) {
 
   return (
     <div className={`mt-3 grid grid-cols-[30px_1fr_auto] items-center gap-2.5 rounded-[11px] border px-3 py-2.5 ${
-      parking.included ? "border-[#e5cf9f] bg-[#fff8eb]" : "border-line bg-[#f5f7f5]"
+      parking.included ? "border-[#e5cf9f] bg-[#fff8eb]" : "border-line bg-[#f3f7f9]"
     }`}>
       <span className={`grid size-[30px] place-items-center rounded-full ${
-        parking.included ? "bg-[#f1dfb8] text-[#7d581a]" : "bg-[#e4e9e6] text-ink-soft"
+        parking.included ? "bg-[#f1dfb8] text-[#7d581a]" : "bg-[#dfe7ec] text-ink-soft"
       }`} aria-hidden="true">
         <CircleParking className="size-4" strokeWidth={1.8} />
       </span>
       <span className="min-w-0">
-        <b className="block text-[11px] text-ink">{label}</b>
-        <small className="mt-0.5 block text-[9px] leading-[1.35] text-ink-soft">
+        <b className="block text-[13px] text-ink">{label}</b>
+        <small className="mt-0.5 block text-[12px] leading-[1.35] text-ink-soft">
           {detail}
         </small>
       </span>
       <span className="text-right">
-        <small className="block text-[8.5px] text-ink-soft">車位總價</small>
-        <b className="num mt-0.5 block text-[12px] text-ink">
+        <small className="block text-[12px] text-ink-soft">車位總價</small>
+        <b className="num mt-0.5 block text-[14px] text-ink">
           {parking.included ? parking.price > 0 ? `${fmtP(parking.price)} 萬` : "未拆分" : "—"}
         </b>
       </span>
@@ -111,13 +92,13 @@ function PriceFacts({ deal }: {
   return (
     <div className="mt-3 grid grid-cols-2 gap-2">
       <div className="rounded-[10px] border border-line bg-white px-3 py-2.5">
-        <span className="block text-[8.5px] text-ink-soft">成交總價{included ? "（含車位）" : ""}</span>
+        <span className="block text-[12px] text-ink-soft">成交總價{included ? "（含車位）" : ""}</span>
         <b className="num mt-1 block text-[16px] tracking-[-.03em] text-ink">
           {deal.total_price == null ? "—" : `${Math.round(Number(deal.total_price)).toLocaleString()} 萬`}
         </b>
       </div>
       <div className="rounded-[10px] border border-line bg-white px-3 py-2.5">
-        <span className="block text-[8.5px] text-ink-soft">房屋單價{included ? "（已扣車位）" : ""}</span>
+        <span className="block text-[12px] text-ink-soft">房屋單價{included ? "（已扣車位）" : ""}</span>
         <b className="num mt-1 block text-[16px] tracking-[-.03em] text-ink">
           {deal.unit_price == null ? "—" : `${fmtP(Number(deal.unit_price))} 萬/坪`}
         </b>
@@ -173,13 +154,14 @@ export default function BuildingGrid({ deals, resales = [], unitDoors = [] }: {
     });
 
     // 「棟」本身就是垂直戶別的建案（A1棟、A2棟…每棟一直排）：
-    // 合併成單一矩陣，欄＝棟，避免拆成數十張單欄小表
+    // 合併成單一矩陣，欄＝棟，避免拆成數十張單欄小表。其他棟有分戶別時，只合併沒分戶別的那幾棟
     let grids = buildings;
-    if (buildings.length > 1 && buildings.every((b) => b.stacks.length === 1)) {
+    const single = buildings.every((b) => b.stacks.length === 1) ? buildings : buildings.filter((b) => b.stacks.length === 1 && b.stacks[0] === "—");
+    if (single.length > 1) {
       const cells = new Map<string, Cell>();
       const cols: string[] = [];
       const floorSet = new Set<number>();
-      for (const b of buildings) {
+      for (const b of single) {
         const col = b.name.replace(/棟$/, "") || b.name;
         cols.push(col);
         for (const [k, v] of b.cells) {
@@ -188,7 +170,10 @@ export default function BuildingGrid({ deals, resales = [], unitDoors = [] }: {
           floorSet.add(+floor);
         }
       }
-      grids = [{ name: "", stacks: cols.sort(cmp), floors: [...floorSet].sort((a, b) => b - a), cells, colsAreBuildings: true }];
+      cols.sort(cmp);
+      const others = buildings.filter((b) => !single.includes(b));
+      const name = !others.length ? "" : `${cols.length > 4 ? `${cols[0]}～${cols[cols.length - 1]}` : cols.join("、")} 棟`;
+      grids = [{ name, stacks: cols, floors: [...floorSet].sort((a, b) => b - a), cells, colsAreBuildings: true }, ...others];
     }
 
     // 門牌→戶別線對照:交屋移轉時同筆預售交易會在 a 檔以門牌再揭露,
@@ -219,11 +204,9 @@ export default function BuildingGrid({ deals, resales = [], unitDoors = [] }: {
     }
     const locate = (line: string) => {
       const [building, stack] = line.split("|");
-      if (grids[0]?.colsAreBuildings) {
-        const col = building.replace(/棟$/, "") || building;
-        return grids[0].stacks.includes(col) ? { grid: grids[0], col } : null;
-      }
-      const g = grids.find((x) => x.name === building);
+      const merged = grids.find((x) => x.colsAreBuildings), col = building.replace(/棟$/, "") || building;
+      if (merged?.stacks.includes(col)) return { grid: merged, col };
+      const g = grids.find((x) => !x.colsAreBuildings && x.name === building);
       return g ? { grid: g, col: stack } : null;
     };
     // 店面預售以獨立代號(S13 等)申報,門牌線多數決會被同門牌的住宅線壓過,不走門牌歸位
@@ -308,8 +291,9 @@ export default function BuildingGrid({ deals, resales = [], unitDoors = [] }: {
           </>
         )}
       </div>
+      <div className="flex flex-wrap items-start gap-x-4">
       {model.buildings.map((b) => (
-        <div key={b.name || "single"} className="bgrid-building">
+        <div key={b.name || "single"} className="min-w-0 max-w-full">
           {(b.name || model.buildings.length > 1) && <div className="bgrid-bname">{b.name || "未分棟"}</div>}
           <div className="bgrid-scroll">
             <table className="bgrid num">
@@ -330,7 +314,7 @@ export default function BuildingGrid({ deals, resales = [], unitDoors = [] }: {
                       const price = deal.unit_price != null ? Number(deal.unit_price) : null;
                       // 僅轉售格不套預售色階:轉售單價普遍較高,染色會扭曲全案深淺對比
                       const c = price != null && !onlyCancelled && !resaleOnly
-                        ? (flat ? { bg: "hsl(168 15% 90%)", dark: false } : cellColor(t(price)))
+                        ? (flat ? { bg: "hsl(203 28% 91%)", dark: false } : cellColor(t(price)))
                         : null;
                       const selected = sel != null && sel.grid === b.name && sel.stack === s && sel.floor === f;
                       const unitLabel = b.colsAreBuildings ? `${s}棟` : s !== "—" ? `${s}戶` : "";
@@ -366,6 +350,7 @@ export default function BuildingGrid({ deals, resales = [], unitDoors = [] }: {
           </div>
         </div>
       ))}
+      </div>
       <div className="grid-note">
         {flat ? "" : "深色＝單價較高。"}空格＝尚無揭露。車＝含車位。虛線框＝已解約。橘角＝交屋後轉售。虛線橘框＝僅轉售揭露戶。點格子可看該戶詳情。
         {model.unplaced > 0 && `另有 ${model.unplaced} 筆缺樓層或戶別資訊，僅列於「列表」。`}
@@ -373,37 +358,24 @@ export default function BuildingGrid({ deals, resales = [], unitDoors = [] }: {
       {model.loose.length > 0 && (
         <details className="bgrid-loose" open>
           <summary>其他轉售（{model.loose.length} 筆，無法對應戶別）</summary>
-          <table className="bgrid-loose-table num">
-            <tbody>
-              {model.loose.map((r, i) => (
-                <tr key={i}>
-                  <td>{r.deal_date ?? "—"}</td>
-                  <td>
-                    {r.addr ?? "門牌未知"}
-                    {r.floor_no != null ? `・${r.floor_no}樓` : ""}
-                    {r.is_store ? "・店面" : r.rooms != null ? `・${r.rooms}房` : ""}
-                  </td>
-                  <td>{r.total_price == null ? "—" : `${Math.round(Number(r.total_price)).toLocaleString()} 萬`}</td>
-                  <td>{r.unit_price == null ? "—" : `${fmtP(Number(r.unit_price))} 萬`}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ul className="@container m-0 list-none p-0">
+            {model.loose.map((r, i) => <DealRow key={i} deal={{ ...r, unit_id: null, addr: r.addr ?? null, is_resale: true, is_store: r.is_store === true }} date={rocDate(r.deal_date)} />)}
+          </ul>
         </details>
       )}
       <Dialog open={selected != null} onOpenChange={(open) => { if (!open) setSel(null); }}>
         {selected && sel && (
           <DialogContent showCloseButton={false}
-            overlayClassName="z-70 bg-[#081c18]/42 supports-backdrop-filter:backdrop-blur-[2px]"
+            overlayClassName="z-70 bg-[#062033]/42 supports-backdrop-filter:backdrop-blur-[2px]"
             className="z-70 block max-h-[min(680px,calc(100dvh-32px))] w-[min(410px,calc(100vw-28px))] max-w-none gap-0 overflow-y-auto rounded-[18px] bg-surface p-0 shadow-[0_26px_80px_rgba(7,38,32,.3)] ring-0 sm:max-w-none"
             onKeyDown={(event) => event.stopPropagation()}>
             <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-surface px-5 py-4">
               <div className="min-w-0">
-                <span className="text-[9px] font-extrabold tracking-[.16em] text-teal">成交明細</span>
+                <span className="text-[12px] font-extrabold tracking-[.16em] text-sea">成交明細</span>
                 <DialogTitle className="mt-1 font-display text-[21px] font-bold leading-tight text-ink">
                   {selected.unitLabel}　{sel.floor} 樓
                 </DialogTitle>
-                <span className="num mt-1 block text-[9.5px] text-ink-soft">
+                <span className="num mt-1 block text-[12px] text-ink-soft">
                   {selected.cell.deals.length > 0 && `${selected.cell.deals.length} 筆預售紀錄`}
                   {selected.cell.resales.length > 0 &&
                     `${selected.cell.deals.length > 0 ? "・" : ""}${selected.cell.resales.length} 筆交屋後轉售`}
@@ -417,20 +389,20 @@ export default function BuildingGrid({ deals, resales = [], unitDoors = [] }: {
 
             <div className="space-y-3 p-4">
               {selected.cell.deals.map((deal, index) => (
-                <article key={index} className={`rounded-[14px] border bg-[#fbfcfa] p-3 ${
+                <article key={index} className={`rounded-[14px] border bg-[#f9fbfc] p-3 ${
                   deal.is_cancelled ? "border-dashed border-[#d89082]" : "border-line"
                 }`}>
                   <div className="flex flex-wrap items-center gap-2">
-                    <b className="num text-[11px] text-ink">{deal.deal_date ?? "日期未登錄"}</b>
+                    <b className="num text-[13px] text-ink">{deal.deal_date ?? "日期未登錄"}</b>
                     {index === 0 && !deal.is_cancelled && (
-                      <span className="rounded-full bg-mint px-2 py-0.5 text-[8.5px] font-extrabold text-teal">最新揭露</span>
+                      <span className="rounded-full bg-foam px-2 py-0.5 text-[12px] font-extrabold text-sea">最新揭露</span>
                     )}
                     {deal.is_cancelled && (
-                      <span className="rounded-full bg-[#fae9e5] px-2 py-0.5 text-[8.5px] font-extrabold text-coral">
+                      <span className="rounded-full bg-[#fae9e5] px-2 py-0.5 text-[12px] font-extrabold text-coral">
                         已解約{deal.cancel_date ? `・${deal.cancel_date}` : ""}
                       </span>
                     )}
-                    <span className="ml-auto text-[9px] text-ink-soft">
+                    <span className="ml-auto text-[12px] text-ink-soft">
                       {[deal.rooms != null ? `${deal.rooms}房${deal.baths != null ? `${deal.baths}衛` : ""}` : null,
                         deal.area_ping != null ? `權狀 ${fmtP(Number(deal.area_ping))} 坪` : null]
                         .filter(Boolean).join("・") || "規格未登錄"}
@@ -444,11 +416,11 @@ export default function BuildingGrid({ deals, resales = [], unitDoors = [] }: {
               {selected.cell.resales.map((deal, index) => (
                 <article key={`resale-${index}`} className="rounded-[14px] border border-[#e5cf9f] bg-[#fffdf8] p-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-full bg-[#f4e4c5] px-2 py-0.5 text-[8.5px] font-extrabold text-[#815a1a]">
+                    <span className="rounded-full bg-[#f4e4c5] px-2 py-0.5 text-[12px] font-extrabold text-[#815a1a]">
                       {deal.is_store ? "店面轉售" : "交屋後轉售"}
                     </span>
-                    <b className="num text-[11px] text-ink">{deal.deal_date ?? "日期未登錄"}</b>
-                    <span className="ml-auto text-[9px] text-ink-soft">
+                    <b className="num text-[13px] text-ink">{deal.deal_date ?? "日期未登錄"}</b>
+                    <span className="ml-auto text-[12px] text-ink-soft">
                       {[deal.addr ?? null,
                         deal.rooms != null ? `${deal.rooms}房${deal.baths != null ? `${deal.baths}衛` : ""}` : null,
                         deal.area_ping != null ? `權狀 ${fmtP(Number(deal.area_ping))} 坪` : null]
@@ -462,7 +434,7 @@ export default function BuildingGrid({ deals, resales = [], unitDoors = [] }: {
             </div>
             {[...selected.cell.deals, ...selected.cell.resales].some((deal) =>
               hasParking(deal) && Number(deal.parking_price ?? 0) <= 0) && (
-              <p className="border-t border-line px-5 py-3 text-[8.5px] leading-[1.5] text-ink-soft">
+              <p className="border-t border-line px-5 py-3 text-[12px] leading-[1.5] text-ink-soft">
                 「未拆分」代表成交含車位，但申報資料未單獨列出車位價格，並非車位免費。
               </p>
             )}

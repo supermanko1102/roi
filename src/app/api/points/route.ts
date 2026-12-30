@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   if (bboxResult.error) return NextResponse.json({ error: bboxResult.error }, { status: 400 });
   const bbox = bboxResult.value ?? undefined;
 
-  // 判讀指標(比行情/租金回報/解約率)算不出來不該讓地圖點位跟著掛掉
+  // 建案指標(近一年成交/解約率)算不出來不該讓地圖點位跟著掛掉
   const [pts, metrics] = await Promise.all([
     loadUnifiedPoints({ city: cityResult.value ?? undefined, district, bbox, rooms, kind }),
     getProjectMetrics().catch((e) => { console.error("[points] metrics failed", e); return null; }),

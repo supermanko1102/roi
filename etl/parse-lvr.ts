@@ -1,13 +1,14 @@
 /**
  * 解析實價登錄 CSV → PostgreSQL(逐城市;城市清單見 src/lib/cities)
  * 處理:民國日期、BOM、第二列英文表頭、m²→坪、車位價拆分
+ * 只收買賣(a)與預售(b);下載資料夾裡若還有舊的租賃檔(c)一律略過,rent_deals 既有資料不動
  * 用法:tsx etl/parse-lvr.ts   (吃 etl/downloads/ 下所有期別)
  */
 import fs from "node:fs";
 import path from "node:path";
 import { and, count, eq, like, or } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { createDb, sale_deals, presale_deals, rent_deals } from "../db/client";
+import { createDb, sale_deals, presale_deals } from "../db/client";
 import { CITIES } from "../src/lib/cities";
 import { normAddrKey } from "./addr";
 import { col, intOrNull, num, parseFloor, parseParkingCount, readCsv, rocDate } from "./lvr-fields";
@@ -200,58 +201,6 @@ async function main() {
           await insertBatched((c) => tx.insert(presale_deals).values(c), out);
         });
         console.log(`[${season}] ${city.display} 預售 ${out.length} 筆`);
-      }
-
-      // ---- 租賃 (c) ----
-      const cFile = path.join(dir, `${city.code}_lvr_land_c.csv`);
-      if (fs.existsSync(cFile)) {
-        const [h, ...rows] = readCsv(cFile);
-        const iDist = col(h, "鄉鎮市區"), iAddr = col(h, "土地位置");
-        const iDate = col(h, "租賃年月日"), iArea = col(h, "建物總面積");
-        const iRent = col(h, "總額元"), iBuilt = col(h, "建築完成年月");
-        const iType = col(h, "建物型態"), iSvc = col(h, "租賃住宅服務");
-        const iPark = col(h, "車位總額"), iParkArea = col(h, "車位面積");
-        const iRentalType = col(h, "出租型態");
-        const iRooms = col(h, "格局", "房"), iHalls = col(h, "格局", "廳"), iBaths = col(h, "格局", "衛");
-        const iFloor = col(h, "租賃層次"), iFloors = col(h, "總樓層數");
-        const out: (typeof rent_deals.$inferInsert)[] = [];
-        for (const r of rows) {
-          const rent = num(r[iRent]);
-          const areaPing = num(r[iArea]) ? num(r[iArea])! / PING : null;
-          if (!rent || !areaPing || areaPing <= 0) continue;
-          const parkingRentRaw = iPark >= 0 ? (num(r[iPark]) ?? 0) : 0;
-          const parkingRent = parkingRentRaw > 0 && parkingRentRaw < rent ? parkingRentRaw : 0;
-          const parkingAreaPing = iParkArea >= 0 ? (num(r[iParkArea]) ?? 0) / PING : 0;
-          const housingRent = rent - parkingRent;
-          const netArea = areaPing - parkingAreaPing;
-          const builtRoc = (r[iBuilt] ?? "").slice(0, 3);
-          const buildYear = /^\d{2,3}$/.test(builtRoc) ? +builtRoc + 1911 : null;
-          const rAddr = r[iAddr] ?? "";
-          const serviceType = iSvc >= 0 ? (r[iSvc] || null) : null;
-          out.push({
-            city: city.name,
-            district: r[iDist], address: rAddr, deal_date: rocDate(r[iDate]),
-            monthly_rent: rent, housing_rent: housingRent, parking_rent: parkingRent,
-            area_ping: areaPing, parking_area_ping: parkingAreaPing,
-            rent_per_ping: netArea > 0 ? housingRent / netArea : null,
-            build_year: buildYear, building_type: iType >= 0 ? r[iType] || null : null,
-            rental_type: iRentalType >= 0 ? r[iRentalType] || null : null,
-            rooms: intOrNull(r[iRooms]), halls: intOrNull(r[iHalls]), baths: intOrNull(r[iBaths]),
-            floor_no: parseFloor(r[iFloor]), total_floors: parseFloor(r[iFloors]),
-            service_type: serviceType,
-            is_social: serviceType?.includes("社會住宅") ?? false,
-            addr_key: normAddrKey(city, r[iDist], rAddr),
-            raw_season: season,
-          });
-        }
-        const [{ n: previous }] = await db.select({ n: count() }).from(rent_deals)
-          .where(and(eq(rent_deals.raw_season, season), eq(rent_deals.city, city.name)));
-        assertReplacementSafe(`[${season}] ${city.display} 租賃`, previous, out.length, allowEmpty);
-        await db.transaction(async (tx) => {
-          await tx.delete(rent_deals).where(scope(rent_deals.raw_season, rent_deals.city));
-          await insertBatched((c) => tx.insert(rent_deals).values(c), out);
-        });
-        console.log(`[${season}] ${city.display} 租賃 ${out.length} 筆`);
       }
     }
   }

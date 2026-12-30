@@ -1,4 +1,4 @@
-# 房市探探：專案架構與 Agent 交接手冊
+# 房島 Houseland：專案架構與 Agent 交接手冊
 
 > 本文件是給未來 Codex、工程師與維運者的「現況導覽」。  
 > 最後核對日期：2026-07-24（Asia/Taipei）。
@@ -23,13 +23,19 @@
 
 ## 2. 系統目的
 
-房市探探是北北桃房市資料產品，目前主要呈現：
+房島 Houseland 是北北桃預售屋房價實價登錄網站，目前主要呈現：
 
 - 預售建案成交行情。
 - 中古／成屋棟級成交行情。
-- 屋齡 1–10 年住宅租賃行情。
 - 行政區、生活圈、交通節點與建案搜尋。
 - 預售建案詳情、棟別／戶別成交、解約與契約建材資料。
+
+租約不在產品範圍內：使用者自行核對後認為租賃實登失真，2026-12 起網站移除租屋模式、社區租約與租金回報，
+API 也不回傳推估租金與投報率；主 ETL 同時停止下載、解析與統計租約。
+
+- `rent_deals`、`rent_benchmarks`、`zone_stats`，以及 `projects`／`district_stats` 的租金與投報率欄位都保留停用當時的舊值，
+  不再更新，也沒有任何頁面讀取。不要拿來顯示。
+- `etl:rent-benchmarks`、`etl:zone-rents` 與 `etl:unmatched-report` 只剩手動指令；後者的候選門牌來自舊租約，不會再有新門牌。
 
 主要城市由 [`src/lib/cities.ts`](../src/lib/cities.ts) 統一管理：
 
@@ -43,10 +49,10 @@
 
 ### Web 應用
 
-- Next.js 14 App Router
-- React 18
+- Next.js 16 App Router（`dev`／`build` 預設用 Turbopack，需 Node.js 20.9 以上）
+- React 19
 - TypeScript
-- MapLibre GL / react-map-gl
+- three.js（島圖）與 MapLibre GL（在背景畫街道，貼到島面上）
 - Drizzle ORM
 - PostgreSQL 16
 - Tailwind CSS 4 / shadcn 元件
@@ -76,9 +82,9 @@
 
 ```mermaid
 flowchart TD
-    MOI["內政部實價登錄下載"] --> CSV["a / b / c CSV"]
+    MOI["內政部實價登錄下載"] --> CSV["a / b CSV"]
     CSV --> PARSE["parse-lvr.ts"]
-    PARSE --> RAW["sale_deals / presale_deals / rent_deals"]
+    PARSE --> RAW["sale_deals / presale_deals"]
 
     RAW --> GEO["NLSC 門牌定位"]
     GEO --> CACHE["geocode_cache"]
@@ -115,14 +121,14 @@ flowchart TD
 | 路徑 | 責任 |
 |---|---|
 | `src/app/` | Next.js 頁面、layout、API routes |
-| `src/components/` | 地圖、抽屜、列表與 UI 元件 |
+| `src/components/` | 島圖、建案詳情、列表與 UI 元件 |
 | `src/lib/` | Web DB client、地圖資料轉換、城市與 API 參數 |
 | `db/schema.ts` | 唯一 schema 來源 |
 | `db/migrations/` | Drizzle migration SQL |
 | `db/client.ts` | ETL DB pool 與 schema export |
 | `etl/` | 下載、解析、定位、彙總、品質檢查 |
 | `etl/downloads/` | 下載後的 MOI CSV；大型資料，不應納入映像 |
-| `data/` | 行政區、生活圈與租金基準靜態資料 |
+| `data/` | 行政區、生活圈、車站等靜態資料 |
 | `project-address-agent/` | 隔離的 Python ADK 地址修復系統 |
 | `.github/workflows/` | CI 與正式 ETL 排程 |
 | `tests/` | TypeScript 單元／整合測試 |
@@ -135,7 +141,9 @@ flowchart TD
 
 - `a`：中古／成屋買賣。
 - `b`：預售屋買賣。
-- `c`：租賃。
+- `a_land`：買賣交易的坐落地號（社區歸戶用）。
+
+租賃檔（`c`）自 2026-12 起不下載；資料夾裡若還有舊檔，解析時會略過。
 
 資料存進 `etl/downloads/{season}/`，再由 `etl/parse-lvr.ts` 解析。
 
@@ -195,7 +203,6 @@ NLSC 只是「候選地址驗證與定位服務」，它不知道哪個地址屬
   桃園無整批資料源，由 `etl/match-permit-doors.ts` 按備查案建照號碼逐案查
   桃園建管 BUILDLIC API 補入（import-use-permits 對桃園 no-op，不會清掉這些列）。
 - 預售契約 PDF／建材設備：`contract_materials`
-- 300 億租金補貼有效租約統計：`rent_benchmarks`
 - 樂居資料只作輔助歸戶／生活圈，不是地址 Agent 自動發布證據
 
 ## 7. 主 ETL
@@ -218,8 +225,6 @@ NLSC 只是「候選地址驗證與定位服務」，它不知道哪個地址屬
 12. `etl:permit-doors`
 13. `etl:repair-projects`
 14. `etl:zone-bands`
-15. `etl:rent-benchmarks`
-16. `etl:zone-rents`
 
 `etl:all` 會：
 
@@ -236,7 +241,6 @@ NLSC 只是「候選地址驗證與定位服務」，它不知道哪個地址屬
 
 - `sale_deals`
 - `presale_deals`
-- `rent_deals`
 
 重要行為：
 
@@ -250,7 +254,7 @@ NLSC 只是「候選地址驗證與定位服務」，它不知道哪個地址屬
 
 `etl:geocode.ts`：
 
-- 將中古／租賃門牌標準化成 `addr_key`。
+- 將中古門牌標準化成 `addr_key`。
 - 查詢 NLSC。
 - 將結果寫入 `geocode_cache`。
 - 後續增量執行優先使用快取。
@@ -543,7 +547,7 @@ open → researching → staged → published
 |---|---|
 | `presale_deals` | 預售逐筆成交與解約 |
 | `sale_deals` | 中古／成屋逐筆成交 |
-| `rent_deals` | 租賃逐筆資料 |
+| `rent_deals` | 租賃逐筆資料（2026-12 停止更新，未使用）|
 
 ### 12.2 定位與實體層
 
@@ -563,10 +567,10 @@ open → researching → staged → published
 |---|---|
 | `district_stats` | 行政區行情 |
 | `district_band_stats` | 行政區 × 屋齡帶 |
-| `zone_stats` | 生活圈租金 |
+| `zone_stats` | 生活圈租金（2026-12 停止更新，未使用）|
 | `zone_band_stats` | 生活圈 × 屋齡帶 |
 | `room_stats` | 房數帶價格／總價／筆數 |
-| `rent_benchmarks` | 官方租金基準 |
+| `rent_benchmarks` | 官方租金基準（2026-12 停止更新，未使用）|
 
 ### 12.4 補充資料
 
@@ -607,9 +611,9 @@ open → researching → staged → published
 | `GET /api/points` | 有座標的預售／中古 GeoJSON 點位 |
 | `GET /api/project-index` | 全量建案搜尋索引，包含無座標建案 |
 | `GET /api/project-detail` | 建案、成交、社區、轉售與建材詳情 |
+| `GET /api/islands` | 島圖資料：近一年有成交的建案、各生活圈／行政區的一坪中位價與筆數 |
 | `GET /api/districts` | 行政區 GeoJSON 與預算統計 |
 | `GET /api/zones` | 生活圈／重劃區 |
-| `GET /api/rentals` | 1–10 年住宅租賃點位 |
 | `GET /api/stations` | 軌道車站與國道交流道（靜態 `data/stations.geojson`）|
 | `GET /api/rail-lines` | 軌道路線幾何（靜態 `data/rail-lines.geojson`）|
 | `GET /api/health/data` | 最近成功 ETL 與 stale 狀態 |
@@ -626,7 +630,7 @@ open → researching → staged → published
 
 - `projects` 有 row 但缺座標：不出現在地圖。
 - 同一建案仍會出現在 `/api/project-index`。
-- 搜尋無座標建案時，前端直接開詳情抽屜，不飛到地圖。
+- 搜尋無座標建案時，前端直接在右欄開詳情，不飛到地圖。
 - 地址 Agent 成功寫入 `projects.lat/lng` 後，下一次 API 查詢即可顯示。
 
 `toFeatureCollection()` 可能為完全重疊的多個點產生小幅環狀顯示偏移；
@@ -634,10 +638,42 @@ open → researching → staged → published
 
 ### 13.3 前端入口
 
-- `src/app/page.tsx`：頁面入口。
-- `src/components/PropertyMap.tsx`：資料載入、地圖狀態、搜尋、篩選。
-- `src/components/ProjectDrawer.tsx`：建案詳情與逐筆成交。
-- `src/components/MobileExplorer.tsx`：手機列表／搜尋體驗。
+兩種頁面共用同一套「島」的版面與配色（`src/components/frame.tsx`、`brand.tsx`）：
+
+- `/`（`src/app/page.tsx` → `components/island/IslandHome.tsx`）：滿版的 3D 島圖，畫面上平常只有地圖。
+  預算、清單、建案詳情（`HomePanels.tsx`）都是點了才從旁邊出來，手機從底下升起；關掉就還給地圖。
+  每個行政區（開場預設）、生活圈各自是一座島。**地形的高低只講價格**：島是一階一階往上的梯田，每高一階＝一坪貴 20 萬
+  （`island-terrain.ts` 的 `TIER`），所有島同一把尺；綠色長到使用者的預算為止，再上去是沙、岩、雪，整座綠到頂就是買得起。
+  房子只表示「這裡有一個建案」，每棟同一個模型、同樣大小，不帶任何價格資訊；買不買得起看牌子底色（白＝買得起、沙色＝超出預算）。
+  看整片海時不畫房子，靠近了才出現。生活圈的島很小，遠看時整體壓矮一半，免得變成石柱。
+  沒有另外的「街道地圖」頁：同一張島圖放大就是街道。約第 13 級起島面換成街道、島逐漸壓平，
+  示意位置的樓房換成每個建案站在真正的座標上；第 13.6 級起（`STREET_ZOOM`）清單與篩選一起出現。
+  不在任何島上的建案站在退了水的街道上。門檻都在 `lib/map-const.ts`。
+- 位置（`lng`／`lat`／`z`）、篩選與打開中的建案（`proj`）都寫在首頁網址；改版前分享的 `/?proj=…`、`/?lng=…` 直接有效，
+  `/map` 由 `next.config.mjs` 帶著參數轉回首頁，以前的租屋網址 `?market=rent` 會落在同一位置的預售建案。
+- `/project/[city]/[district]/[...name]`：建案頁，主視覺是建案所在的那座島（`IslandStage.tsx`）。
+- `src/components/ProjectDrawer.tsx`：建案詳情與逐筆成交，島圖的面板與建案頁共用。
+
+3D 島圖的分層：
+
+| 檔案 | 負責 |
+|---|---|
+| `etl/build-island-geo.ts` → `public/geo/islands.json` | 把區界切成互不相連的島形，只有形狀、沒有價格 |
+| `src/lib/islands.ts` | 伺服器端查價格與建案 |
+| `src/lib/island-core.ts`、`island-blocks.ts` | 純運算：樣本門檻、預算換算、網址狀態、島高 |
+| `src/lib/island-terrain.ts` | 純運算：從海岸往內切等高線，決定每座島有幾階、某一點站在第幾階 |
+| `src/lib/island-world.ts` | three.js 場景：海、崖壁、植被、樓房、立牌、鏡頭（只在瀏覽器載入） |
+| `src/lib/street-ground.ts`、`street-style.ts` | 背景開一張看不見的 MapLibre 畫街道，畫好整張貼到 3D 地面；配色與路線 |
+| `src/lib/map-view.ts`、`components/island/useStreetProjects.ts` | 街道上的建案：篩選、排序、名牌文字、網址狀態、資料載入 |
+
+注意：
+
+- `data/zones.geojson`、`districts.geojson`、車站或路線更新後，要重跑 `pnpm etl:island-geo` 並 commit `public/geo/islands.json`。
+- 島與島之間的海是為了把每一區分開而切出來的，島形不是精確區界；放大後島與島之間的淺水也不是真的水域。
+- 房子是統一的圖示，不是建案真實外觀（實價登錄沒有外觀資料）；看街道時地形降平，路和車站才不會被山擋住。
+- 近一年成交不到 10 筆的區不標價，畫成平坦的沙洲；立牌數字來自 `/api/islands`。
+- 建案的一坪價全站同一個規則（`metrics-core.ts` 的 `headlinePrice`）：近一年成交 3 筆以上用近一年中位數，否則用歷來中位數。
+- 街道圖磚來自 OpenFreeMap，畫面上看得到街道時必須顯示 OpenFreeMap／OpenMapTiles／OpenStreetMap 標示（`IslandMap.tsx`）。
 
 ## 14. 排程與部署
 

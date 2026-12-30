@@ -33,3 +33,10 @@ export function getParkingInfo(deal: DealParkingFields): ParkingInfo {
     area,
   };
 }
+
+/** 房屋坪數=權狀坪數扣掉車位;跟一坪價同一個口徑,所以「坪數×一坪價+車位=總價」 */
+export function houseArea(deal: { area_ping: number | null; parking_area_ping: number | null }): number | null {
+  if (deal.area_ping == null) return null;
+  const area = Number(deal.area_ping) - Math.max(0, Number(deal.parking_area_ping ?? 0));
+  return area > 0 ? area : null;
+}

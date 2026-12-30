@@ -5,8 +5,9 @@
  *   1. 門牌直配:租賃地址去樓層 → geocode_cache 已有座標(與買賣門牌重疊約 38%)→ 點在圈內
  *   2. 街道多數決:用已定位門牌統計「區|街(|巷)→生活圈」(得票 ≥60% 且 n≥3 才採用),
  *      沒座標的租賃件按街道歸圈
- * 篩選口徑與 compute-stats 一致:住宅類、目前屋齡 1–10 年。
+ * 篩選口徑:住宅類、目前屋齡 1–10 年。
  * 寫入 zone_stats(整批重建,可重複執行)。跑一次約數秒。
+ * 2026-12 起不在每日流程內(網站不做租約,rent_deals 也停止更新),只能手動執行。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -95,7 +96,7 @@ async function main() {
     if (total >= VOTE_MIN && n / total >= VOTE_SHARE) majority.set(k, top);
   }
 
-  // 租賃件歸圈(口徑同 compute-stats:住宅、屋齡帶內、排除社宅)
+  // 租賃件歸圈(口徑:住宅、屋齡帶內、排除社宅)
   const { rows: rents } = await db.execute(sql`
     SELECT addr_key, rent_per_ping, is_social, building_type, build_year FROM rent_deals
     WHERE rent_per_ping > 0 AND addr_key IS NOT NULL
