@@ -19,6 +19,7 @@
 import { createDb } from "../db/client";
 import { cityByName, stripArea, type City } from "../src/lib/cities";
 import { normAddrKey } from "./addr";
+import { splitVillage } from "./geocode-project-address";
 
 const MIN_DOOR_ROWS = 6;
 const MIN_DISTINCT_DOORS = 2;
@@ -33,9 +34,7 @@ const toFullDigits = (s: string) =>
 /** 從單筆預售地址抽門牌;非門牌型(路名、號旁、附近…)回 null */
 export function extractDoor(city: City, district: string, rawAddr: string):
   { street: string; addrKey: string; display: string } | null {
-  let s = stripArea(rawAddr, district);
-  // 里鄰前綴(「中成里11鄰吉安街…」)
-  s = s.replace(/^[^0-9０-９號街路段巷弄]{0,6}[村里][0-9０-９]{0,3}鄰?/, "");
+  const s = splitVillage(stripArea(rawAddr, district)).rest;   // 拿掉「中成里11鄰」,但「新村路」不能切
   if (/附近|預定|基地|工地/.test(s)) return null;
   const idx = s.indexOf("號");
   if (idx < 0) return null;

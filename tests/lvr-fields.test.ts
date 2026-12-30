@@ -8,6 +8,7 @@ import { col, num, parseFloor, parseParkingCount, readCsv, rocDate } from "../et
 test("LVR scalar fields parse official formats", () => {
   assert.equal(rocDate("1150701"), "2026-07-01");
   assert.equal(rocDate("1150001"), null);
+  assert.equal(rocDate("110桃市都建執照字第會溪01314-1"), null, "欄位錯位時不是日期");
   assert.equal(rocDate("1600826"), null, "登錄打錯成未來的日期不能用");
   assert.equal(num("1,234.5"), 1234.5);
   assert.equal(parseFloor("二十五層"), 25);

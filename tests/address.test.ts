@@ -107,6 +107,9 @@ test("address keys are identical however the city name is repeated", () => {
   assert.equal(normAddrKey(yilan, "礁溪鄉", "宜蘭縣礁溪鄉德陽路２４２巷５號二樓"), "宜蘭縣礁溪鄉德陽路２４２巷５號");
   assert.equal(normAddrKey(yilan, "礁溪鄉", "德陽路２４２巷５號"), "宜蘭縣礁溪鄉德陽路２４２巷５號");
   assert.equal(extractDoor(hsinchu, "新竹市", "新竹市新竹市埔頂路100號")?.addrKey, "新竹市埔頂路１００號");
+  const taoyuan = cityByName("桃園市")!;
+  assert.equal(extractDoor(taoyuan, "觀音區", "桃園市觀音區新村路二段73號三樓之1")?.street, "新村路二段", "路名裡的「村」不是村名");
+  assert.equal(extractDoor(taoyuan, "中壢區", "桃園市中壢區中成里11鄰吉安街5號")?.street, "吉安街");
 });
 
 test("same-named lanes far apart in one township are not guessed", () => {
