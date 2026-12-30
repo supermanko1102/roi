@@ -6,7 +6,7 @@ import FilterBar from "@/components/FilterBar";
 import { ComparePanel, ProjectList, summaryFromFeature, type ProjectSummary } from "@/components/product-kit";
 import ProjectDrawer from "@/components/ProjectDrawer";
 import SearchBox from "@/components/SearchBox";
-import { CITIES, MAPS, TAIWAN, cityByName, cityDisplay, isMapKey, type AnyMap, type MapKey } from "@/lib/cities";
+import { CITIES, MAPS, TAIWAN, cityByName, cityDisplay, isMapKey, placeName, type AnyMap, type MapKey } from "@/lib/cities";
 import {
   BUDGET, INITIAL_STATE, canAfford, pingFor, readIslandState, writeIslandState, type IslandState, type IslandsPayload, type Place,
 } from "@/lib/island-core";
@@ -218,7 +218,7 @@ export default function IslandHome() {
     const projects = (index ?? data.projects.map((p) => ({ ...p, unit_price: p.price, deal_count: p.deals, geo: true })))
       .filter((p) => has(p.name)).sort((a, b) => (b.deal_count ?? 0) - (a.deal_count ?? 0)).map((p): SearchSuggestion => {
         const price = p.unit_price;
-        return { kind: "project", key: refKey(p), label: p.name, sub: `${cityDisplay(p.city)}${p.district === p.city ? "" : p.district}${price == null ? "" : `・一坪 ${(+price).toFixed(1)} 萬`}${p.geo ? "" : "・未定位"}` };
+        return { kind: "project", key: refKey(p), label: p.name, sub: `${placeName(p.city, p.district)}${price == null ? "" : `・一坪 ${(+price).toFixed(1)} 萬`}${p.geo ? "" : "・未定位"}` };
       });
     return [...areas("city"), ...areas("district").slice(0, 8), ...areas("zone").slice(0, 6), ...projects].slice(0, 16);
   }, [query, geo, data, index, atlas]);
@@ -307,7 +307,7 @@ export default function IslandHome() {
               <b className="block truncate text-[17px] leading-snug">{picked ? picked.name : near ? "這附近" : `${wan(budget)} 萬買 ${ping} 坪`}</b>
               <span className="block truncate text-[14px] leading-snug text-ink-soft tabular-nums">
                 {picked ? picked.price == null ? "成交太少，不標價" : <>一坪 {picked.price} 萬，<span className={canAfford(picked.price, budget, ping) ? "font-bold text-land" : ""}>買得到 {Math.floor(pingFor(budget, picked.price))} 坪</span></>
-                  : near ? "還沒踏上任何一座島" : within.length ? <><span className="font-bold text-land">綠到山頂</span>的 {within.length} 座島買得起</> : "還買不到，調一下條件"}
+                  : near ? "還沒踏上任何一座島" : within.length ? <><span className="font-bold text-land">綠到山頂</span>的 {within.length} 座島買得起</> : blocks.some((b) => b.price != null) ? "還買不到，調一下條件" : "近一年成交太少，還沒有行情"}
               </span>
             </span>
             <span className="flex flex-none items-center text-[14px] font-bold text-sea">{picked || near ? `看 ${nearby.toLocaleString()} 個建案` : "調整"}<ChevronRight className="size-4" aria-hidden="true" /></span>
@@ -321,7 +321,7 @@ export default function IslandHome() {
 
       {project ? (
         <Panel title={project.name} back={panel === "list"} onClose={closePanel}
-          sub={`${cityDisplay(project.city)}${project.district}${street.loading || placeOf(project) ? "" : "。登錄的地址標不出確切位置，地圖只帶你到這一區。"}`}>
+          sub={`${placeName(project.city, project.district)}${street.loading || placeOf(project) ? "" : "。登錄的地址標不出確切位置，地圖只帶你到這一區。"}`}>
           <ProjectDrawer city={project.city} district={project.district} name={project.name}
             saved={saved.some((p) => p.key === refKey(project))}
             onToggleSaved={street.byKey.has(refKey(project)) ? () => toggleSaved(summaryFromFeature(street.byKey.get(refKey(project))!)) : undefined} />

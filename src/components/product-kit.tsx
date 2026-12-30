@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { moreButton, shoreRow } from "@/components/frame";
-import { cityDisplay } from "@/lib/cities";
+import { placeName } from "@/lib/cities";
 import { walkMinutes } from "@/lib/geo";
 import { LIST_SORTS, type ListSort } from "@/lib/map-view";
 import type { PresaleFeature } from "@/lib/map-types";
@@ -151,7 +151,7 @@ export function ProjectRow({ project: p, onOpen, onPoint }: {
       <span className="min-w-0 flex-1">
         <b className="block truncate text-[16px]">{p.name}</b>
         <span className="block text-[13px] text-ink-soft">
-          {cityDisplay(p.city)}{p.district}・{STAGE_LABEL[p.stage]}・{p.recentN > 0 ? `近一年 ${p.recentN} 筆` : p.lastDeal ? `最後成交 ${p.lastDeal.slice(0, 7)}` : `${p.deals} 筆`}
+          {placeName(p.city, p.district)}・{STAGE_LABEL[p.stage]}・{p.recentN > 0 ? `近一年 ${p.recentN} 筆` : p.lastDeal ? `最後成交 ${p.lastDeal.slice(0, 7)}` : `${p.deals} 筆`}
         </span>
         {p.cancels > 0 && <span className="mt-0.5 block text-[13px] text-[#a23e2d]">解約 {p.cancels} 筆</span>}
       </span>

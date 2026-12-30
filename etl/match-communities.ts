@@ -31,7 +31,7 @@ import {
 import { CITIES } from "../src/lib/cities";
 import { normAddrKey, normPermitNo } from "./addr";
 import { linksToKeep, permitDatesToKeep, type DoorLink } from "./keep-links";
-import { readCsv } from "./lvr-fields";
+import { readCsv, rocDate } from "./lvr-fields";
 import { assertReplacementSafe } from "./replacement-safety";
 
 const DL = path.join(import.meta.dirname, "downloads");
@@ -49,12 +49,6 @@ const entityKey = (c: typeof communities.$inferInsert) => {
   return `${c.city}|${c.district}|name:${name}`;
 };
 
-const rocDate = (s?: string): string | null => {
-  if (!s || !/^\d{6,7}$/.test(s)) return null;
-  const p = s.padStart(7, "0");
-  const y = +p.slice(0, 3) + 1911, m = p.slice(3, 5), d = p.slice(5, 7);
-  return m === "00" || d === "00" ? null : `${y}-${m}-${d}`;
-};
 const col = (headers: string[], ...keys: string[]) =>
   headers.findIndex((h) => keys.every((k) => h.includes(k)));
 

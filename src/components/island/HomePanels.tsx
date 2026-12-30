@@ -60,7 +60,7 @@ export function BudgetPanel({ state, patch, within, all, unit, asOf, onPick, who
       <AreaList within={within} all={all} state={state} unit={unit} onPick={onPick} onBudget={(v) => patch({ budget: Math.min(BUDGET.max, v) })} />
       <p className="mt-4 text-[13px] leading-relaxed text-ink-soft">
         這組條件的一坪上限是 {priceCeiling(budget, ping).toFixed(1)} 萬。地形每高一階，一坪貴 {TIER} 萬；綠色長到你的預算為止，整座島綠到頂就是買得起。
-        坪數為權狀坪，價格是近一年預售成交的中位數{asOf ? `，資料到 ${asOf.replaceAll("-", "/")}` : ""}，成交不到 {MIN_AREA_DEALS} 筆的不標價，畫成平坦的沙洲。來源：內政部實價登錄。
+        坪數為權狀坪，價格是近一年預售成交的中位數，大樓和透天一起算{asOf ? `，資料到 ${asOf.replaceAll("-", "/")}` : ""}，成交不到 {MIN_AREA_DEALS} 筆的不標價，畫成平坦的沙洲。來源：內政部實價登錄。
       </p>
     </>
   );
@@ -87,7 +87,7 @@ function AreaList({ within, all, state, unit, onPick, onBudget }: {
 }) {
   const [every, setEvery] = useState(false);
   const priced = all.filter((b): b is Block & { price: number } => b.price != null);
-  if (!priced.length) return null;
+  if (!priced.length) return <p className="text-[15px] leading-relaxed">這一帶近一年的預售成交太少，還算不出可靠的行情。</p>;
   if (!within.length) {
     const nearest = priced.reduce((a, b) => (b.price < a.price ? b : a)), need = budgetToReach(nearest.price, state.ping);
     return (

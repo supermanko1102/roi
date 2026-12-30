@@ -7,7 +7,7 @@ import ProjectDrawer, { type PDetail } from "@/components/ProjectDrawer";
 import { Figure, fmtP } from "@/components/drawer-kit";
 import IslandStage from "@/components/island/IslandStage";
 import { parseCity, validText } from "@/lib/api-params";
-import { cityDisplay } from "@/lib/cities";
+import { placeName } from "@/lib/cities";
 import { projectMapPath, projectPath, siteUrl } from "@/lib/project-url";
 import { readDetail } from "@/lib/site-data";
 import { stageText } from "@/lib/stage";
@@ -39,7 +39,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   if (!found) return { title: "找不到這個建案｜房島 Houseland" };
   const { city, district, name, detail } = found;
   const p = detail.project, now = detail.headline;
-  const place = `${cityDisplay(city)}${district}`;
+  const place = placeName(city, district);
   const price = now.price == null ? "" : `一坪約 ${now.price.toFixed(1)} 萬`;
   const facts = [
     price,
@@ -75,7 +75,7 @@ export default async function ProjectPage({ params }: { params: Params }) {
         </div>
         <div className="mx-auto grid max-w-[1160px] grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-stretch gap-x-6 px-6 max-nav:grid-cols-1 max-mob:px-4">
           <div className="flex flex-col justify-center pb-9 pt-5 max-nav:pb-5">
-            <p className="text-[16px]">{cityDisplay(city)}{district}{detail.community?.street ? `，${detail.community.street}` : ""}</p>
+            <p className="text-[16px]">{placeName(city, district)}{detail.community?.street ? `，${detail.community.street}` : ""}</p>
             <h1 className="mt-1 font-display text-[clamp(32px,4.4vw,54px)] font-black leading-[1.12] text-balance">{name}</h1>
             <p className="mt-2 text-[16px]">{stageText(detail.stage)}{detail.community?.households ? `，共 ${detail.community.households} 戶` : ""}</p>
             <div className="mt-6 flex flex-wrap gap-x-8 gap-y-4 max-mob:gap-x-5">

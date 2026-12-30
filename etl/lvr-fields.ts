@@ -1,11 +1,13 @@
 import fs from "node:fs";
 import { parse } from "csv-parse/sync";
 
+/** 民國日期 → ISO。登錄打錯成未來的日期(出現過 2071 年)當作不知道,不然「近一年」的起算日會整個跟著跑掉 */
 export const rocDate = (s?: string): string | null => {
   if (!s || s.length < 6) return null;
   const p = s.padStart(7, "0");
   const y = +p.slice(0, 3) + 1911, m = p.slice(3, 5), d = p.slice(5, 7);
-  return m === "00" || d === "00" ? null : `${y}-${m}-${d}`;
+  const iso = `${y}-${m}-${d}`;
+  return m === "00" || d === "00" || iso > new Date().toISOString().slice(0, 10) ? null : iso;
 };
 
 export const num = (s?: string) => {

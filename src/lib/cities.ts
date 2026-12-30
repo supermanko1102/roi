@@ -68,6 +68,9 @@ export function cityDisplay(name: string): string {
   return byName.get(name)?.display ?? name;
 }
 
+/** 「台中梧棲區」;新竹市、嘉義市的實登沒有分區,只寫一次 */
+export const placeName = (city: string, district: string) => (district === city ? cityDisplay(city) : `${cityDisplay(city)}${district}`);
+
 /** 「臺東市」「台東市」在政府資料裡混用,比對前統一 */
 export const plainTai = (s: string) => s.replaceAll("臺", "台");
 

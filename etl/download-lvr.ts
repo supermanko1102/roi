@@ -23,7 +23,7 @@ const wantedFor = (code: string) => KINDS.map((k) => `${code}_lvr_land_${k}.csv`
  * 季界在 2/11、5/11、8/11、11/11。旬檔以「季#旬」入庫(如 115S4#1101)累積不互相覆蓋,
  * 待該季打包檔釋出後由 parse 整季取代。
  * 一律看檔案裡的預售成交日,不看今天的日期:內政部常遲發,而且標錯季的旬檔不會被打包檔取代,同一批成交會算兩次。
- * @param dealDate 檔案裡最晚的預售成交日(民國年月日,如 1151110)
+ * @param dealDate 檔案裡的預售成交日(民國年月日,如 1151110)
  */
 export function batchInfo(dealDate: string) {
   if (!/^\d{7}$/.test(dealDate)) throw new Error(`看不出這期的成交日:${dealDate}`);
@@ -42,15 +42,15 @@ export function prevSeason(season: string) {
   return s === 1 ? `${y - 1}S4` : `${y}S${s - 1}`;
 }
 
-/** zip 裡各城市預售檔最晚的成交日 */
-function latestPresaleDate(zip: AdmZip): string {
-  let latest = "";
+/** zip 裡各縣市預售成交日的中間值。整期都落在同一旬,用中間值而不用最晚的一天,一筆日期打錯(出現過 2071 年)才不會標錯期 */
+export function typicalPresaleDate(zip: AdmZip): string {
+  const dates: string[] = [];
   for (const e of zip.getEntries()) if (CITIES.some((c) => e.entryName.toLowerCase() === `${c.code}_lvr_land_b.csv`)) {
     const [head, ...rows] = parse(e.getData().toString("utf-8"), { bom: true, relax_quotes: true, relax_column_count: true }) as string[][];
     const at = head.indexOf("交易年月日");
-    for (const r of rows) if (/^\d{7}$/.test(r[at] ?? "") && r[at] > latest) latest = r[at];
+    for (const r of rows) if (/^\d{7}$/.test(r[at] ?? "")) dates.push(r[at]);
   }
-  return latest;
+  return dates.sort()[dates.length >> 1] ?? "";
 }
 
 /** @param which 季別、某一期的發布日,或 null=最新一期。回傳所屬季別 */
@@ -73,7 +73,7 @@ async function download(which: string | null): Promise<string> {
     throw new Error("回應不是有效 zip(季別可能尚未釋出)");
   }
   const isSeason = which != null && /^\d{3}S[1-4]$/.test(which);
-  const batch = isSeason ? { season: which, label: which } : batchInfo(latestPresaleDate(zip)), { label } = batch;
+  const batch = isSeason ? { season: which, label: which } : batchInfo(typicalPresaleDate(zip)), { label } = batch;
   const dir = path.join(OUT, label);
   fs.mkdirSync(dir, { recursive: true });
   const hits = new Map(CITIES.map((c) => [c.code, 0]));

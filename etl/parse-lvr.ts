@@ -81,12 +81,17 @@ export async function isStaleBatch(
   return uncovered === 0;
 }
 
+// 中古成交只用來算完工建案的轉售價,從實登 2.0 那一季開始收;更早的季別只匯入預售,免得每晚多查十幾萬個舊門牌
+const SALES_SINCE = "110S3";
+
 async function main() {
   const allowEmpty = process.argv.includes("--allow-empty");
   const { db, pool } = createDb();
 
   for (const season of fs.readdirSync(DL)) {
     const dir = path.join(DL, season);
+    // 整季檔已經包含各旬;電腦裡還留著舊的旬檔時不能再匯入一次
+    if (season.includes("#") && fs.existsSync(path.join(DL, season.split("#")[0]))) continue;
     if (await isStaleBatch(pool, season, dir)) {
       console.warn(`[${season}] 內容與同季既有批次完全重複(MOI 滾動檔尚未更新),跳過整包`);
       continue;
@@ -102,7 +107,7 @@ async function main() {
 
       // ---- 中古/成屋買賣 (a) ----
       const aFile = path.join(dir, `${city.code}_lvr_land_a.csv`);
-      if (fs.existsSync(aFile)) {
+      if (season >= SALES_SINCE && fs.existsSync(aFile)) {
         const [h, ...rows] = readCsv(aFile);
         const iDist = col(h, "鄉鎮市區"), iAddr = col(h, "土地位置");
         const iTarget = col(h, "交易標的"), iDate = col(h, "交易年月日");
