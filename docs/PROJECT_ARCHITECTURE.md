@@ -283,6 +283,10 @@ NLSC 只是「候選地址驗證與定位服務」，它不知道哪個地址屬
 - 合併實體社區 `physical_communities`。
 - 建立 `community_cases`。
 - 透過地號交集將中古門牌連到 `building_community`。
+- 沿用上次已由地號或使照確認、這次沒掃到的門牌（`etl/keep-links.ts`）。GitHub Actions 只有最近幾期檔案，
+  也連不上桃園市的使照系統；沒有這一步，每次有新資料就會把舊對應洗掉。
+
+要用完整的歷年檔案重比，在有全部 `etl/downloads/` 的電腦上對還原後的資料庫跑 `etl:communities` 之後的步驟，再備份回 R2。
 
 ### 7.6 樂居門牌歸戶（`etl:match-leju`）
 

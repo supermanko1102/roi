@@ -17,6 +17,7 @@
  * 鄰棟繼承:地號配完後,未歸戶門牌若 70m 內有完工年 ±1 的已歸戶門牌,
  * 且範圍內候選只有單一社區,則繼承之(match_method='neighbor',confidence 70)
  * ——救回分期漏備查、地號重編的社區成員門牌。
+ * 沿用:這台機器沒掃到的期別,保留上次由地號或使照確認的對應(見 keep-links.ts)。
  * 寫入:communities、physical_communities、community_cases、building_community
  * (整批重建,可重複執行)。
  */
@@ -30,6 +31,7 @@ import {
 } from "../db/client";
 import { CITIES } from "../src/lib/cities";
 import { normAddrKey, normPermitNo } from "./addr";
+import { linksToKeep, type DoorLink } from "./keep-links";
 import { assertReplacementSafe } from "./replacement-safety";
 
 const DL = path.join(import.meta.dirname, "downloads");
@@ -247,6 +249,12 @@ async function main() {
   if (zeroDistricts.size) console.log(`  零交集前幾區:` + [...zeroDistricts.entries()]
     .sort((a, b) => b[1] - a[1]).slice(0, 8).map(([d, n]) => `${d} ${n}`).join("、"));
 
+  // ---- 沿用:這次沒掃到的門牌,保留上次由地號/使照確認的對應 ----
+  const { rows: previousLinks } = await db.execute(sql`SELECT addr_key, case_no, matched_parcels, match_method, confidence FROM building_community`);
+  const kept = linksToKeep(previousLinks as DoorLink[], new Set(assignments.map((a) => a.addr_key)), new Set(cases.keys()));
+  assignments.push(...kept);
+  console.log(`[communities] 沿用上次確認的門牌 ${kept.length} 個`);
+
   // ---- 鄰棟繼承:未歸戶門牌 70m 內有完工年 ±1 的已歸戶門牌,且唯一社區,則繼承 ----
   const NEIGHBOR_M = 70, NEIGHBOR_YEAR = 1, CELL = 0.0007; // ≈78m 網格,掃 3×3 覆蓋 70m 半徑
   const metersApprox = (lat1: number, lng1: number, lat2: number, lng2: number) => {
@@ -259,6 +267,7 @@ async function main() {
   const grid = new Map<string, Anchor[]>();
   const assignedKeys = new Set(assignments.map((a) => a.addr_key));
   for (const a of assignments) {
+    if (a.match_method === "permit-door") continue;  // 使照門牌原本就不當推定的起點
     const b = buildingData.get(a.addr_key);
     if (b?.lat == null || b.lng == null || b.build_year == null) continue;
     const anchor: Anchor = {
