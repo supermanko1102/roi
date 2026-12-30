@@ -55,10 +55,12 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://roi:roi@localhost:5432/houseland
-      PG_CONTAINER: ${{ job.services.postgres.id }}
       HAS_AGENT_KEY: ${{ secrets.GOOGLE_API_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: 記下臨時資料庫的容器編號
+        run: echo "PG_CONTAINER=${{ job.services.postgres.id }}" >> "$GITHUB_ENV"
 
       - uses: pnpm/action-setup@v4
         with:
