@@ -1,0 +1,13 @@
+{
+  // 房島的網站(Cloudflare Workers)。資料由 .github/workflows/etl.yml 每日放進 R2,網站只讀。
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "houseland",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "r2_buckets": [{ "binding": "SITE_DATA", "bucket_name": "houseland-data" }],
+  // 同一份回應先由最近的機房直接送,不必每次執行程式。代價:靜態檔也計入每日請求數(免費方案一天 10 萬次)
+  "cache": { "enabled": true },
+  "observability": { "enabled": true }
+}

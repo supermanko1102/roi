@@ -1,8 +1,8 @@
 /** 將點位落入生活圈並預算屋齡帶統計，供 /api/zones 直接讀取。 */
 import fs from "node:fs";
 import path from "node:path";
-import { db, pool, zone_band_stats } from "../src/lib/db";
-import { loadUnifiedPoints, type UnifiedPoint } from "../src/lib/points";
+import { db, pool, zone_band_stats } from "./site/db";
+import { loadUnifiedPoints, type UnifiedPoint } from "./site/points";
 import { AGE_BANDS } from "../src/lib/age";
 import { makeContains } from "../src/lib/geo";
 import { CITY_NAMES } from "../src/lib/cities";

@@ -1,11 +1,11 @@
 import { sql } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db } from "./db";
 import { cancelRate, recentPriceUsable, type ProjectMetrics } from "@/lib/metrics-core";
 
-// 建案指標:請求時由原始成交即時算出,不落表(免 migration、資料一更新就跟著變)。
+// 建案指標:匯出網站資料時由原始成交算出,不落表(免 migration、資料一更新就跟著變)。
 //  - 近一年:成交筆數、中位單價、最近一筆成交日。
 //  - 解約率:解約筆數 ÷ (成交+解約)。
-// 全量算一次約數百毫秒,行程內快取 10 分鐘;對外回應另有 CDN 快取。
+// 全量算一次約數百毫秒,同一個行程內 10 分鐘只算一次。
 
 const TTL_MS = 10 * 60 * 1000;
 

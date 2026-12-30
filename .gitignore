@@ -15,3 +15,7 @@ project-address-agent/__pycache__/
 project-address-agent/**/__pycache__/
 tmp/
 tmp-*.log
+.site-data/
+.open-next/
+.wrangler/
+.dev.vars*

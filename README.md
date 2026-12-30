@@ -1,9 +1,9 @@
 # 房島 Houseland
 
 北北桃預售屋成交行情。每個生活圈、行政區都是一座 3D 島，地形越高一坪越貴，綠色長到你的預算為止；放大可以看到島上的每個建案。
-放大島圖就會看到街道與每個建案，另有建案頁。只做房價實價登錄，不含租約。Next.js 16 + three.js + MapLibre + PostgreSQL。
+放大島圖就會看到街道與每個建案，另有建案頁。只做房價實價登錄，不含租約。Next.js 16 + three.js + MapLibre，跑在 Cloudflare Workers；資料每天由 GitHub Actions 更新到 R2。
 
-完整資料流、資料表、地址 Agent、安全邊界、Railway 與維運交接請先讀
+完整資料流、資料表、地址 Agent、安全邊界、部署與維運交接請先讀
 [`docs/PROJECT_ARCHITECTURE.md`](docs/PROJECT_ARCHITECTURE.md)。
 
 ## 快速開始(附示範資料,不用先跑 ETL)
@@ -11,16 +11,17 @@
 ```bash
 cp .env.example .env
 pnpm install
-just local-dev       # 起 PostgreSQL → 套 migration → 塞示範種子資料
+just local-dev       # 起 PostgreSQL → 套 migration → 塞示範種子資料 → 產生網站讀的檔案
 pnpm dev             # http://localhost:3000
 ```
 
-沒裝 [just](https://github.com/casey/just) 的話等價於 `pnpm db:up && pnpm db:migrate && pnpm db:seed`。
+沒裝 [just](https://github.com/casey/just) 的話等價於 `pnpm db:up && pnpm db:migrate && pnpm db:seed && pnpm data:export`。
+網站不連資料庫，只讀 `.site-data/`；資料庫有更新就重跑 `pnpm data:export`。
 收環境:`just local-down`(資料保留);連 DB 資料一起刪:`just local-nuke`。
 
 ## Schema 管理(Drizzle)
 
-`db/schema.ts` 是唯一的 schema 來源,ETL 與 API 共用同一份表定義與型別。
+`db/schema.ts` 是唯一的 schema 來源,ETL 與匯出程式共用同一份表定義與型別。
 
 ```bash
 # 改表流程:編輯 db/schema.ts →
@@ -49,7 +50,7 @@ pnpm etl:quality             # 唯讀資料品質檢查(筆數/日期/geocode/�
 島圖的島形是預先切好的靜態檔；`data/` 的區界、生活圈或車站檔更新後，要重跑 `pnpm etl:island-geo` 並 commit `public/geo/islands.json`。
 
 公開資料健康狀態在 `GET /api/health/data`；最近成功 ETL 超過 15 天時回傳 `503 stale`。
-`districts`／`zones` 由 ETL 預算，API 不再逐次掃描原始交易或執行 point-in-polygon。
+所有 API 都是每日更新時算好的檔案，請求時不查資料庫。
 
 ## 驗證與連線
 
@@ -60,8 +61,7 @@ pnpm build
 ```
 
 GitHub Actions 的 `CI` workflow 會在 main push／PR 使用 PostgreSQL 16 跑 migration、測試與 build。
-production DB pool 可用 `PG_POOL_MAX`、`PG_CONNECT_TIMEOUT_MS`、`PG_IDLE_TIMEOUT_MS` 控制；
-serverless 環境應搭配供應商的 pooled connection URL 與邊緣 rate limit。
+push 到 main 且測試通過，會自動部署到 Cloudflare。不要從個人電腦部署，轉接工具會把本機 `.env` 包進成品。
 
 ## 資料流
 
@@ -74,13 +74,14 @@ plvr.land.moi.gov.tw ──download──> etl/downloads/{season}/h_lvr_land_{a,
                           │ compute-stats / match-communities
                           v
               district_stats / projects / buildings / physical_communities
-                          │ deterministic repair + Railway Cron ADK Agent
+                          │ deterministic repair + ADK Agent(每日更新的其中一步)
                           │ (MOI evidence → Gemini text proposal → NLSC → district polygon)
                           v
                   validated project coordinates
                                             │
         data/taoyuan-districts.geojson ──┐  │
                         (內政部區界/g0v)  v  v
+      export-site-data ──> R2 ──> Cloudflare Workers
                     /api/islands ──> 3D 島圖;/api/points ──> 放大後街道上的建案
 ```
 

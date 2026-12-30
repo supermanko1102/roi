@@ -5,8 +5,8 @@ import { makeContains } from "@/lib/geo";
 import { toXY } from "@/lib/island-geo";
 import { areaPrice, type IslandArea, type IslandProject, type IslandsPayload } from "@/lib/island-core";
 import { RECENT_MIN_DEALS } from "@/lib/metrics-core";
-import { loadUnifiedPoints } from "@/lib/points";
-import { getProjectMetrics, projectKey } from "@/lib/project-metrics";
+import { loadUnifiedPoints } from "./points";
+import { getProjectMetrics, projectKey } from "./project-metrics";
 
 // 首頁島圖的數字:每個生活圈/行政區近一年的一坪行情,加上島上的建案。
 // 形狀在 public/geo/islands.json,用 key 對起來。價格口徑與建案指標共用 project-metrics。

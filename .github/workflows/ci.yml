@@ -44,4 +44,31 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: uv run --project project-address-agent --locked pytest
-      - run: pnpm build
+      - run: pnpm cf:build
+
+  # 測試通過才部署到 Cloudflare Workers。只從乾淨的 checkout 部署:
+  # 轉接工具會把 .env 包進成品,從個人電腦部署會連本機金鑰一起上傳。
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: deploy
+    env:
+      NEXT_PUBLIC_SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: 確認有設定網址
+        run: test -n "$NEXT_PUBLIC_SITE_URL" || { echo "::error::請在 repository variables 設 SITE_URL(網站的正式網址)"; exit 1; }
+      - run: pnpm cf:build
+      - run: pnpm exec opennextjs-cloudflare deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

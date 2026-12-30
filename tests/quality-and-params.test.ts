@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { EtlRunMetrics } from "../db/schema";
-import { parseBbox, parseCity } from "../src/lib/api-params";
+import { parseCity } from "../src/lib/api-params";
 import { evaluateQuality } from "../etl/quality-check";
 import { assertReplacementSafe } from "../etl/replacement-safety";
 
@@ -16,11 +16,7 @@ const metrics = (count: number): EtlRunMetrics => ({
   warnings: [],
 });
 
-test("bbox validation rejects malformed, reversed, and oversized queries", () => {
-  assert.deepEqual(parseBbox("121,24,122,25").value, [121, 24, 122, 25]);
-  assert.equal(parseBbox("122,24,121,25").error, "bad bbox range");
-  assert.equal(parseBbox("120,20,124,25").error, "bbox too large");
-  assert.equal(parseBbox("x,24,122,25").error, "bad bbox");
+test("city names accept both spellings and reject unknown cities", () => {
   assert.equal(parseCity("台北市").value, "臺北市");
   assert.equal(parseCity("不存在市").error, "bad city");
 });

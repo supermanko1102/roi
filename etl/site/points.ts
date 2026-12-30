@@ -1,5 +1,5 @@
 import { and, eq, gte, isNotNull, lte, type SQL } from "drizzle-orm";
-import { db, buildings, building_community, communities, projects, room_stats } from "@/lib/db";
+import { db, buildings, building_community, communities, projects, room_stats } from "./db";
 import { ageBand, type AgeBand } from "@/lib/age";
 import type { RoomBand } from "@/lib/rooms";
 import type { ProjectMetrics } from "@/lib/metrics-core";
@@ -53,12 +53,12 @@ export async function loadUnifiedPoints(opts: { bbox?: Bbox; city?: string; dist
     db.select().from(projects)
       .where(and(isNotNull(projects.lat),
                  city ? eq(projects.city, city) : undefined,
-                 district ? eq(projects.district, district) : box(projects.lat, projects.lng))),
+                 district ? eq(projects.district, district) : box(projects.lat, projects.lng))).orderBy(projects.id),
     db.select({ case_no: communities.case_no, name: communities.name,
                 city: communities.city, district: communities.district,
                 households: communities.households,
                 first_reg: communities.first_reg, use_issue_date: communities.use_issue_date })
-      .from(communities).where(city ? eq(communities.city, city) : undefined),
+      .from(communities).where(city ? eq(communities.city, city) : undefined).orderBy(communities.case_no),
     db.selectDistinct({ case_no: building_community.case_no }).from(building_community),
   ]);
 

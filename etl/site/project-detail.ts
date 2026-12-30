@@ -1,11 +1,11 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
-import { db, building_community, communities, presale_deals, projects, sale_deals, contract_materials, contract_material_facts } from "@/lib/db";
+import { db, building_community, communities, presale_deals, projects, sale_deals, contract_materials, contract_material_facts } from "./db";
 import { ageBand } from "@/lib/age";
-import { getProjectMetrics, projectKey } from "@/lib/project-metrics";
+import { getProjectMetrics, projectKey } from "./project-metrics";
 import { isFirstHandTransfer } from "@/lib/resale";
 
 // 建案詳情:彙總 + 備查資訊(戶數/建照/完工)+ 全部成交明細(含解約件,前端自行拆分計算)。
-// /api/project-detail(抽屜)與 /project/...(獨立頁,伺服器端直出)共用同一份資料。
+// 每個建案一個檔,/api/project-detail(抽屜)與 /project/...(獨立頁)讀的是同一份。
 // key 用 (city, district, name):projects 的自然鍵,與 room_stats/points 一致。
 export async function loadProjectDetail(city: string, district: string, name: string) {
   const [p] = await db.select().from(projects)
@@ -16,7 +16,8 @@ export async function loadProjectDetail(city: string, district: string, name: st
 
   // 備查建案可能同名多筆(分期),優先取有完工日(使照 > 首次登記)的那筆
   const comms = await db.select().from(communities)
-    .where(and(eq(communities.name, name), eq(communities.city, city), eq(communities.district, district)));
+    .where(and(eq(communities.name, name), eq(communities.city, city), eq(communities.district, district)))
+    .orderBy(asc(communities.case_no));
   const comm = comms.find((c) => (c.use_issue_date ?? c.first_reg) != null) ?? comms[0] ?? null;
 
   const deals = await db.select({
@@ -30,7 +31,7 @@ export async function loadProjectDetail(city: string, district: string, name: st
     is_cancelled: presale_deals.is_cancelled, cancel_date: presale_deals.cancel_date,
   }).from(presale_deals)
     .where(and(eq(presale_deals.project_name, name), eq(presale_deals.city, city), eq(presale_deals.district, district)))
-    .orderBy(asc(presale_deals.deal_date)).limit(1500);
+    .orderBy(asc(presale_deals.deal_date), asc(presale_deals.id)).limit(1500);
 
   // 契約建材設備表(只在成功抽到時才回傳)
   const [mat] = await db.select({
@@ -117,7 +118,7 @@ export async function loadProjectDetail(city: string, district: string, name: st
     }).from(sale_deals)
       .innerJoin(building_community, eq(building_community.addr_key, sale_deals.addr_key))
       .where(and(inArray(building_community.case_no, caseNos), gt(sale_deals.deal_date, regDate)))
-      .orderBy(desc(sale_deals.deal_date)).limit(3000);
+      .orderBy(desc(sale_deals.deal_date), asc(sale_deals.id)).limit(3000);
     const genuine = rows.filter((r) => !isFirstHandTransfer(r.deal_date, regDate, r.has_prior));
     firstHandExcluded = rows.length - genuine.length;
     resales = genuine.slice(0, 200).map(({ addr_key, building_type, has_prior, ...r }) => ({
@@ -141,7 +142,7 @@ export async function loadProjectDetail(city: string, district: string, name: st
         sql`"presale_deals"."is_cancelled" IS NOT TRUE`,
         isNotNull(presale_deals.unit_id),
       ))
-      .groupBy(presale_deals.unit_id, sale_deals.addr_key);
+      .groupBy(presale_deals.unit_id, sale_deals.addr_key).orderBy(presale_deals.unit_id, sale_deals.addr_key);
 
     // 老案(實登 2.0 前)預售地址本身就帶門牌(「吉安街185號4樓A1-4F」),
     // 地址內含歸戶門牌者直接成為對照錨點,不必等 a 檔重複揭露
@@ -159,7 +160,7 @@ export async function loadProjectDetail(city: string, district: string, name: st
         eq(presale_deals.project_name, name), eq(presale_deals.city, city), eq(presale_deals.district, district),
         isNotNull(presale_deals.unit_id),
       ))
-      .groupBy(presale_deals.unit_id, building_community.addr_key);
+      .groupBy(presale_deals.unit_id, building_community.addr_key).orderBy(presale_deals.unit_id, building_community.addr_key);
 
     const merged = new Map<string, { unit_id: string | null; addr: string | null; n: number }>();
     for (const u of [...doorRows, ...addrRows]) {
@@ -179,7 +180,7 @@ export async function loadProjectDetail(city: string, district: string, name: st
         min_confidence: sql<number>`min(coalesce("building_community"."confidence", 100))::int`,
       }).from(building_community)
         .where(inArray(building_community.case_no, caseNos))
-        .groupBy(building_community.match_method)
+        .groupBy(building_community.match_method).orderBy(building_community.match_method)
     : [];
 
   const metrics = await getProjectMetrics()

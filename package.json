@@ -36,11 +36,15 @@
     "etl:quality": "tsx etl/quality-check.ts",
     "etl:contracts": "tsx etl/fetch-contract-materials.ts",
     "etl:materials": "tsx etl/classify-materials.ts",
-    "etl:all": "tsx etl/run-all.ts"
+    "etl:all": "tsx etl/run-all.ts",
+    "data:export": "tsx etl/export-site-data.ts",
+    "data:publish": "tsx etl/publish-site-data.ts",
+    "cf:build": "opennextjs-cloudflare build",
+    "cf:preview": "pnpm cf:build && pnpm data:publish --local && wrangler dev"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
-    "@vercel/analytics": "^2.0.1",
+    "@opennextjs/cloudflare": "^1.21.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.2",
@@ -71,6 +75,7 @@
     "playwright": "^1.61.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.16.2",
-    "typescript": "^5.5.3"
+    "typescript": "^5.5.3",
+    "wrangler": "^4.177.0"
   }
 }

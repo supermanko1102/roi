@@ -19,8 +19,5 @@ export function projectMapPath(city: string, district: string, name: string, lng
 
 /** 對外的絕對網址基底(canonical / sitemap 用) */
 export function siteUrl(): string {
-  const explicit = process.env.NEXT_PUBLIC_SITE_URL;
-  if (explicit) return explicit.replace(/\/$/, "");
-  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  return vercel ? `https://${vercel}` : "https://roi-nu.vercel.app";
+  return (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 }

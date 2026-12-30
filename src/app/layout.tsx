@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Noto_Sans_TC } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
 import { SITE_NAME } from "@/components/brand";
 import { siteUrl } from "@/lib/project-url";
 import "./globals.css";
@@ -23,7 +22,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="zh-Hant" className={`font-sans ${heavy.variable}`}>
       <body>
         {children}
-        <Analytics />
       </body>
     </html>
   );

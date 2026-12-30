@@ -54,7 +54,8 @@ API 也不回傳推估租金與投報率；主 ETL 同時停止下載、解析�
 - TypeScript
 - three.js（島圖）與 MapLibre GL（在背景畫街道，貼到島面上）
 - Drizzle ORM
-- PostgreSQL 16
+- PostgreSQL 16（只給 ETL 用；網站不連資料庫）
+- Cloudflare Workers（OpenNext 轉接）與 R2
 - Tailwind CSS 4 / shadcn 元件
 
 ### ETL
@@ -73,7 +74,7 @@ API 也不回傳推估租金與投報率；主 ETL 同時停止下載、解析�
 - `gemini-3-flash-preview`
 - psycopg 3
 - httpx
-- Railway Cron
+- GitHub Actions（每日 ETL 的其中一步）
 
 模型名稱是既有契約的一部分。除非使用者明確要求，禁止自行更換
 `gemini-3-flash-preview`。
@@ -103,17 +104,18 @@ flowchart TD
     P_GEO --> P_LOT["geocode-landlots.ts"]
     P_LOT --> DET["Python deterministic repair"]
 
-    DET -->|"仍缺精確候選"| AGENT["Railway ADK Cron Agent"]
+    DET -->|"仍缺精確候選"| AGENT["ADK Agent(每日 ETL 內)"]
     AGENT --> STAGE["project_location_candidates"]
     STAGE --> GATE["NLSC + 行政區 + 25m 唯一座標群"]
     GATE -->|"通過"| PROJECTS
     GATE --> CACHE
 
-    PROJECTS --> API["Next.js APIs"]
-    BUILDINGS --> API
-    DISTRICT --> API
-    RAW --> API
-    API --> WEB["MapLibre 前端"]
+    PROJECTS --> EXPORT["export-site-data.ts"]
+    DISTRICT --> EXPORT
+    RAW --> EXPORT
+    EXPORT --> R2["R2:算好的 JSON"]
+    R2 --> API["Cloudflare Workers:頁面與 API"]
+    API --> WEB["島圖前端"]
 ```
 
 ## 5. Repository 目錄責任
@@ -122,7 +124,8 @@ flowchart TD
 |---|---|
 | `src/app/` | Next.js 頁面、layout、API routes |
 | `src/components/` | 島圖、建案詳情、列表與 UI 元件 |
-| `src/lib/` | Web DB client、地圖資料轉換、城市與 API 參數 |
+| `src/lib/` | 島圖運算、地圖資料轉換、城市與 API 參數；`site-data.ts` 是網站唯一的資料入口 |
+| `etl/site/` | 網站資料的查詢與計算（連資料庫），只給匯出程式用 |
 | `db/schema.ts` | 唯一 schema 來源 |
 | `db/migrations/` | Drizzle migration SQL |
 | `db/client.ts` | ETL DB pool 與 schema export |
@@ -422,7 +425,7 @@ Agent 只負責理解與選擇「文字候選」，不負責產生座標。
 
 #### `cron_agent`
 
-供 Railway 無人值守排程：
+供每日無人值守執行：
 
 - `inspect_project_evidence`
 - `validate_location_candidate`
@@ -436,7 +439,7 @@ Agent 只負責理解與選擇「文字候選」，不負責產生座標。
 - publish
 - 直接寫座標能力
 
-### 9.4 Railway cycle
+### 9.4 無人值守 cycle
 
 `cycle --apply` 流程：
 
@@ -608,30 +611,33 @@ open → researching → staged → published
 
 | Route | 用途 |
 |---|---|
-| `GET /api/points` | 有座標的預售／中古 GeoJSON 點位 |
+| `GET /api/points` | 有座標的建案 GeoJSON 點位，`?rooms=` 換成該房型的價格 |
 | `GET /api/project-index` | 全量建案搜尋索引，包含無座標建案 |
 | `GET /api/project-detail` | 建案、成交、社區、轉售與建材詳情 |
 | `GET /api/islands` | 島圖資料：近一年有成交的建案、各生活圈／行政區的一坪中位價與筆數 |
 | `GET /api/districts` | 行政區 GeoJSON 與預算統計 |
 | `GET /api/zones` | 生活圈／重劃區 |
-| `GET /api/stations` | 軌道車站與國道交流道（靜態 `data/stations.geojson`）|
-| `GET /api/rail-lines` | 軌道路線幾何（靜態 `data/rail-lines.geojson`）|
+| `GET /api/stations` | 軌道車站與國道交流道（`data/stations.geojson`）|
+| `GET /api/rail-lines` | 軌道路線幾何（`data/rail-lines.geojson`）|
 | `GET /api/health/data` | 最近成功 ETL 與 stale 狀態 |
 
-`stations`／`rail-lines` 不讀 DB：直接回傳 `data/` 靜態檔並設 `revalidate = 86400`。
-檔案本身就是城市閘門——啟用新城市後重跑 `fetch-stations.ts`／`fetch-rail-lines.ts`
+所有 API 都是把 R2 上算好的檔案原樣送出（`src/lib/site-data.ts`），請求時不查資料庫、不計算。
+建案詳情打包成 `projects/00.txt`～`ff.txt`，每行一案；不要改回一案一檔，Cloudflare 管理 API 每 5 分鐘只收 1,200 次。
+檔名與內容由 `etl/export-site-data.ts` 決定；改欄位時兩邊一起改，並重跑 `pnpm data:export`。
+
+`stations`／`rail-lines` 直接來自 `data/` 的檔案，檔案本身就是城市閘門——啟用新城市後重跑 `fetch-stations.ts`／`fetch-rail-lines.ts`
 重新產生，API 端刻意不做 bbox／城市過濾（避免截斷機捷北段等跨市路線）。
 
 ### 13.2 地圖可見性
 
-`/api/points` 只查詢 `lat IS NOT NULL` 的 `projects`／`buildings`。
+`/api/points` 只收 `lat IS NOT NULL` 的 `projects`。
 
 因此：
 
 - `projects` 有 row 但缺座標：不出現在地圖。
 - 同一建案仍會出現在 `/api/project-index`。
 - 搜尋無座標建案時，前端直接在右欄開詳情，不飛到地圖。
-- 地址 Agent 成功寫入 `projects.lat/lng` 後，下一次 API 查詢即可顯示。
+- 地址 Agent 成功寫入 `projects.lat/lng` 後，當次每日更新結束就會顯示。
 
 `toFeatureCollection()` 可能為完全重疊的多個點產生小幅環狀顯示偏移；
 這只改 API 輸出的 render coordinate，不修改 DB 真實座標。
@@ -659,7 +665,7 @@ open → researching → staged → published
 | 檔案 | 負責 |
 |---|---|
 | `etl/build-island-geo.ts` → `public/geo/islands.json` | 把區界切成互不相連的島形，只有形狀、沒有價格 |
-| `src/lib/islands.ts` | 伺服器端查價格與建案 |
+| `etl/site/islands.ts` | 匯出時算各島價格與建案 |
 | `src/lib/island-core.ts`、`island-blocks.ts` | 純運算：樣本門檻、預算換算、網址狀態、島高 |
 | `src/lib/island-terrain.ts` | 純運算：從海岸往內切等高線，決定每座島有幾階、某一點站在第幾階 |
 | `src/lib/island-world.ts` | three.js 場景：海、崖壁、植被、樓房、立牌、鏡頭（只在瀏覽器載入） |
@@ -677,99 +683,63 @@ open → researching → staged → published
 
 ## 14. 排程與部署
 
-### 14.0 Vercel Web 部署
+### 14.0 整體
 
-Next.js 應用部署在 Vercel：
-
-| 項目 | 值 |
+| 部分 | 位置 |
 |---|---|
-| Project | `roi`（`.vercel/project.json`）|
-| Production URL | `https://roi-nu.vercel.app` |
-| 部署方式 | push `main` 自動部署（Git 整合）|
-| 資料庫 | 連 Railway Postgres，`DATABASE_URL` 設在 Vercel 環境變數 |
+| 網站與 API | Cloudflare Workers `houseland`（`wrangler.jsonc`、`open-next.config.ts`；入口 `src/worker.ts` 直接回 API，其餘交給 Next.js）|
+| 網站資料 | R2 `houseland-data`：每日更新時算好的 JSON，網站只讀 |
+| 資料庫備份 | R2 `houseland-backup`（私有）：`db/latest.dump` 與 `daily/日期.dump` |
+| 每日更新、地址補正 Agent | GitHub Actions `.github/workflows/etl.yml` |
+| 測試與部署 | GitHub Actions `.github/workflows/ci.yml`：push `main`，測試通過才部署 |
 
-行為要點：
+沒有常駐的資料庫。PostgreSQL 只在每日更新時於 runner 內臨時開啟，結束後備份回 R2。
+2026-12 之前網站在 Vercel、資料庫與 Agent 在 Railway。
 
-- API routes 皆為 `force-dynamic`，但回應帶 cache headers，由 Vercel CDN 吸收流量。
-- `data/` 靜態 geojson 隨 repo 一起部署；更新圖資＝commit 檔案＋push。
-- ETL 不在 Vercel 上跑；Vercel 只讀 DB 彙總層與靜態檔。
+GitHub 需要的 secrets：`CLOUDFLARE_API_TOKEN`（權限：Workers Scripts 編輯、Workers R2 Storage 編輯）、
+`CLOUDFLARE_ACCOUNT_ID`；`GOOGLE_API_KEY` 給地址補正 Agent，沒設就跳過那一步。
+repository variable `SITE_URL` 是網站的正式網址，換網域時改它再重新部署。
 
-### 14.1 GitHub Actions ETL
+### 14.1 GitHub Actions 每日更新
 
-Workflow：`.github/workflows/etl.yml`
+`0 20 * * *`（UTC），台灣時間每天 04:00。流程：
 
-排程：
+1. `etl/db-snapshot.sh restore`：從 R2 還原資料庫，再跑 migration。
+2. `pnpm etl:all`、契約 PDF 增量抓取、建材分類。
+3. 地址補正 Agent `cycle --apply`；失敗不影響當天更新。
+4. `etl/db-snapshot.sh save`：備份回 R2。前面失敗也會備份，geocode 進度才不會白跑。
+5. `pnpm data:export` → `pnpm data:publish`：算好網站資料，只上傳有變的檔。
 
-```text
-0 20 1,11,21 * *
-```
-
-Railway／GitHub Cron 都用 UTC，因此是台灣時間每月 2、12、22 日 04:00。
-
-流程：
-
-- migration
-- `pnpm etl:all`
-- 契約 PDF 增量抓取（需 poppler 與 playwright chromium）
-
+前面任何一步失敗就不會更新網站，訪客繼續看到上一次的資料。建案數比上次少三成以上也會拒絕上傳。
 同一時間只允許一個 `etl` concurrency group，不取消進行中的工作。
 
-`workflow_dispatch` 手動觸發時有兩個 input：
+`workflow_dispatch` 手動觸發的 input：
 
 | input | 用途 |
 |---|---|
 | `seasons` | 歷史季別回填（空白分隔，如 `110S3 110S4`；留空＝只跑最新一期）|
 | `contracts_limit` | 契約建材抓取單次上限（預設 80）|
+| `steps` | 只跑指定的 ETL 步驟 |
+| `import_old_database` | 搬家用：從 secret `DATABASE_URL` 指到的舊資料庫整批複製，逐表核對筆數 |
 
-歷史回填首輪會對 NLSC geocode 大量新門牌，可能跑數小時；進度存
-`geocode_cache`，超時重跑即續傳（workflow timeout 340 分鐘）。
+歷史回填首輪會對 NLSC geocode 大量新門牌，可能跑數小時；進度存 `geocode_cache`，
+ETL 步驟 290 分鐘超時後仍會備份，重跑即續傳。
 
-### 14.2 Railway 地址 Agent
+把正式資料拿回本機：`pnpm exec wrangler r2 object get houseland-backup/db/latest.dump --file tmp/latest.dump --remote`，
+再用 `pg_restore --clean --if-exists --no-owner` 還原。
 
-Production 資源：
+### 14.2 地址補正 Agent
 
-| 資源 | 名稱 | ID |
-|---|---|---|
-| Project | `roi` | `4190e128-839b-4fbc-8c26-5827e105d2f9` |
-| Environment | `production` | `940cf3d5-c6b6-46d4-a74d-a0bcdde79320` |
-| Postgres | `Postgres` | `5704cd3d-edb9-459d-83d4-5608ebd1f7c0` |
-| Cron service | `address-agent-cron` | `b899722e-92ee-4344-8b54-08b70e637816` |
-
-設定：
+在每日更新裡執行，與 ETL 共用同一個臨時資料庫，所以不會撞在一起。設定：
 
 ```text
-region             = us-west2
-cron               = 0 22 * * *
-台灣時間           = 每天 06:00
-restartPolicyType  = NEVER
-public domain      = none
-Dockerfile         = project-address-agent/Dockerfile
-```
-
-平常 `running=0` 是正常狀態。Railway 到時間才啟動 container，完成後退出。
-
-必要變數：
-
-```text
-DATABASE_URL=${{Postgres.DATABASE_URL}}
-GOOGLE_API_KEY=<Railway secret>
-GOOGLE_GENAI_USE_VERTEXAI=FALSE
 ADDRESS_AGENT_MODEL=gemini-3-flash-preview
-ROI_REPO_ROOT=/app
 ADDRESS_AGENT_ALLOW_PUBLISH=0
+cycle --apply --limit 100 --agent-limit 3 --max-llm-calls 3
 ```
 
-注意：
-
-- `ADDRESS_AGENT_ALLOW_PUBLISH=0` 只關閉人工 publish 命令。
-- 無人值守 automatic gate 使用獨立的程式安全條件。
-- 目前 Railway service 是 local source deployment，不是 GitHub autodeploy。
-- 本機程式變更不會自動更新 Railway；必須重新 `railway up`。
-- repository 根目錄不要永久放 Agent 專用 `railway.json`，否則未來其他
-  Railway service 可能誤用 Agent Dockerfile。
-- 現有部署的 service manifest 已保存 Dockerfile 與 Cron 設定。若從新 source
-  部署，應在部署前明確提供同等 config，部署後再確認 `buildOnly=true` 與
-  `cronSchedule=0 22 * * *`。
+- `ADDRESS_AGENT_ALLOW_PUBLISH=0` 只關閉人工 publish 命令；無人值守 automatic gate 使用獨立的程式安全條件。
+- `project-address-agent/Dockerfile` 是 Railway 時期的部署方式，保留供日後單獨執行。
 
 ## 15. 環境變數
 
@@ -777,7 +747,10 @@ ADDRESS_AGENT_ALLOW_PUBLISH=0
 
 | 變數 | 用途 |
 |---|---|
-| `DATABASE_URL` | PostgreSQL |
+| `DATABASE_URL` | ETL 用的 PostgreSQL；網站不需要 |
+| `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` | GitHub Actions 部署網站、讀寫 R2 |
+| `NEXT_PUBLIC_SITE_URL` | 網站的正式網址，build 時寫進頁面；CI 由 repository variable `SITE_URL` 帶入|
+| `SITE_DATA_DIR` | 改用指定資料夾當網站資料（測試、`next start` 用）|
 | `PG_POOL_MAX` | production DB pool 上限 |
 | `PG_CONNECT_TIMEOUT_MS` | 連線 timeout |
 | `PG_IDLE_TIMEOUT_MS` | idle timeout |
@@ -801,7 +774,7 @@ ADDRESS_AGENT_ALLOW_PUBLISH=0
 禁止：
 
 - 將真實 secret 寫進 `.env.example`、README、Docker image 或 Git。
-- 使用 `railway variable list --json` 後直接貼出輸出；它包含 raw values。
+- 從個人電腦的工作資料夾部署：轉接工具會把本機 `.env` 包進成品。正式部署只走 GitHub Actions。
 - 在命令列參數中直接放 secret。設定 secret 時使用不回顯 stdin。
 
 ## 16. 本機操作
@@ -813,8 +786,11 @@ pnpm install
 docker compose up -d
 pnpm db:migrate
 pnpm db:seed
+pnpm data:export   # 產生網站讀的 .site-data/，資料庫更新後要重跑
 pnpm dev
 ```
+
+在 Cloudflare 的執行環境裡預覽（build 較久）：`pnpm cf:preview`。
 
 ### 16.2 完整 ETL
 

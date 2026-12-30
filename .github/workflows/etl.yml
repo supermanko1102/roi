@@ -1,5 +1,7 @@
 name: ETL 實價登錄
 
+# 資料庫平常以備份檔放在 R2;每次更新時在這裡臨時開一台 Postgres,
+# 還原 → 更新 → 備份回 R2 → 算好網站要的檔案傳到 R2。網站立刻看到新資料,不必重新部署。
 on:
   schedule:
     # 每天台灣時間凌晨 4 點跑:MOI 每旬(1/11/21)才發布,但常遲發;
@@ -19,17 +21,42 @@ on:
         description: "只跑指定 ETL 步驟(逗號分隔,如 etl:presale-doors;留空=全跑。非發布日全跑會被 parse 短路擋掉,回填單一步驟用這個)"
         required: false
         default: ""
+      import_old_database:
+        description: "搬家用:先從舊的 Railway 資料庫(secret DATABASE_URL)整批複製,取代 R2 上的備份"
+        type: boolean
+        default: false
 
 concurrency:
   group: etl
   cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   etl:
     runs-on: ubuntu-latest
     # 北北桃三市:每旬增量約 30–60 分。歷史回填(seasons 輸入)首輪會對 NLSC
     # geocode 大量新門牌,可能跑數小時;進度存 geocode_cache,超時重跑即續傳。
-    timeout-minutes: 340
+    timeout-minutes: 350
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: roi
+          POSTGRES_PASSWORD: roi
+          POSTGRES_DB: houseland
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U roi -d houseland"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://roi:roi@localhost:5432/houseland
+      PG_CONTAINER: ${{ job.services.postgres.id }}
+      HAS_AGENT_KEY: ${{ secrets.GOOGLE_API_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -61,19 +88,38 @@ jobs:
           restore-keys: |
             permit-doors-
 
+      - name: 從 R2 還原資料庫
+        if: ${{ !inputs.import_old_database }}
+        run: etl/db-snapshot.sh restore
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
       - name: 套用資料庫 migration
         run: pnpm db:migrate
+
+      - name: 從舊的 Railway 資料庫複製
+        if: ${{ inputs.import_old_database }}
+        run: etl/db-snapshot.sh import
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SOURCE_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      # 走到這裡資料庫才是完整的;後面就算更新失敗,也只會備份完整的資料庫
+      - name: 資料庫就緒
+        id: db
+        run: echo "ready=1" >> "$GITHUB_OUTPUT"
 
       - name: 下載歷史季別(手動回填用)
         if: github.event.inputs.seasons != ''
-        run: npx tsx etl/download-lvr.ts ${{ github.event.inputs.seasons }}
+        run: npx tsx etl/download-lvr.ts $SEASONS
+        env:
+          SEASONS: ${{ github.event.inputs.seasons }}
 
       - name: 跑 ETL(下載 → 解析 → geocode → 統計)
+        # 比整個 job 早收,超時也留時間把 geocode 進度備份回 R2
+        timeout-minutes: 290
         run: pnpm etl:all
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ETL_WORKFLOW: github-actions-${{ github.event_name }}
           ETL_STEPS: ${{ github.event.inputs.steps || '' }}
 
@@ -86,12 +132,41 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: 抓契約建材設備表(增量)
-        run: pnpm etl:contracts -- --limit ${{ github.event.inputs.contracts_limit || '80' }}
+        run: pnpm etl:contracts -- --limit "$CONTRACTS_LIMIT"
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CONTRACTS_LIMIT: ${{ github.event.inputs.contracts_limit || '80' }}
 
       # 建材分類(規則式,秒級):由 contract_materials 全量重建 contract_material_facts
       - name: 建材分類(廚具/衛浴/地板等級)
         run: pnpm etl:materials
+
+      # 原本是 Railway 的每日排程。只能讀本機證據、暫存候選,發布仍由程式的安全條件把關;
+      # 失敗不影響當天的資料更新
+      - name: 地址補正 Agent
+        if: env.HAS_AGENT_KEY == 'true'
+        continue-on-error: true
+        timeout-minutes: 20
+        run: uv run --project project-address-agent --no-dev --locked project-address-agent cycle --apply --limit 100 --agent-limit 3 --max-llm-calls 3
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GOOGLE_GENAI_USE_VERTEXAI: "FALSE"
+          ADDRESS_AGENT_MODEL: gemini-3-flash-preview
+          ADDRESS_AGENT_ALLOW_PUBLISH: "0"
+          ROI_REPO_ROOT: ${{ github.workspace }}
+
+      - name: 資料庫備份回 R2
+        if: ${{ always() && steps.db.outputs.ready == '1' }}
+        run: etl/db-snapshot.sh save
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # 前面任何一步失敗就不更新網站,訪客繼續看到上一次的好資料
+      - name: 產生網站資料
+        run: pnpm data:export
+
+      - name: 更新網站資料
+        run: pnpm data:publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

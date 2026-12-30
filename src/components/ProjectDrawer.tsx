@@ -23,7 +23,8 @@ export type PDetail = {
   project: {
     name: string; district: string; unit_price: number | null;
     median_total: number | null; median_area: number | null;
-    lat?: number | null;
+    deal_count: number | null; cancel_count: number | null;
+    lat: number | null; lng: number | null;
   };
   matching?: { method: string | null; doors: number; min_confidence: number }[];
   first_hand_excluded?: number;
