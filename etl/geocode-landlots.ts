@@ -1,6 +1,7 @@
 /**
  * 備查建案 → 座標(缺座標建案的第二層補救;第一層是 geocode-projects)
- * 來源:etl/downloads/buildcase/{a|f|h}_lvr_buildcase.csv(預售屋備查申報)
+ * 來源:etl/downloads/buildcase/{縣市代碼}_lvr_buildcase.csv(預售屋備查申報);
+ *       沒有備查的老案,成交地址寫地號的也收(「光武段1地號等2筆地號」)
  *   1. 坐落街道為門牌/路口型 → 沿用 geocode-projects 的 NLSC TextQueryMap 定位
  *   2. 坐落基地地號 → ListLandSection 查段代碼 + CadasMapPosition 取地籍代表點
  * 只處理 projects.lat IS NULL 的建案;結果寫回 lat/lng,
@@ -10,18 +11,16 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { createDb, projects, geocode_cache } from "../db/client";
+import { CITIES, stripArea } from "../src/lib/cities";
 import { locate } from "./geocode-projects";
 import { col, readCsv } from "./lvr-fields";
 
 const RATE_MS = 150;
 const DL = path.join(import.meta.dirname, "downloads/buildcase");
-const CITY_FILES: Array<[string, string, string]> = [
-  ["臺北市", "A", "a_lvr_buildcase.csv"],
-  ["新北市", "F", "f_lvr_buildcase.csv"],
-  ["桃園市", "H", "h_lvr_buildcase.csv"],
-];
+// 國土測繪中心的縣市代碼就是實登檔名前綴的大寫
+const CITY_FILES = CITIES.map((c) => [c.name, c.code.toUpperCase(), `${c.code}_lvr_buildcase.csv`] as const);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function nlscGet(url: string): Promise<string> {
@@ -77,6 +76,11 @@ async function main() {
   const { db, pool } = createDb();
   const missing = await db.select({
     id: projects.id, name: projects.name, city: projects.city, district: projects.district,
+    address: sql<string | null>`(
+      SELECT mode() WITHIN GROUP (ORDER BY d.address) FROM presale_deals d
+      WHERE d.project_name = "projects"."name" AND d.city = "projects"."city" AND d.district = "projects"."district"
+        AND d.address LIKE '%地號%'
+    )`,
   }).from(projects).where(and(isNull(projects.lat), eq(projects.is_demo, false)));
   const byKey = new Map(missing.map((p) => [`${p.city}|${p.district}|${p.name}`, p]));
 
@@ -101,6 +105,10 @@ async function main() {
       if (byKey.has(key) && !cases.has(key))
         cases.set(key, { city, cityCode, district: r[iDist], street: r[iStreet] ?? "", land: r[iLand] ?? "" });
     }
+  }
+  for (const p of missing) {
+    const key = `${p.city}|${p.district}|${p.name}`, code = CITIES.find((c) => c.name === p.city)?.code.toUpperCase();
+    if (code && p.address && !cases.has(key)) cases.set(key, { city: p.city, cityCode: code, district: p.district, street: "", land: stripArea(p.address, p.district) });
   }
   const todo = [...cases.entries()].slice(0, limit ?? Infinity);
   console.log(`[geocode-lots] 缺座標 ${missing.length} 案,備查可補 ${cases.size} 案${limit ? `,本次處理 ${todo.length}` : ""}`);
@@ -138,11 +146,17 @@ async function main() {
           townCodes.set(c.cityCode, new Map([...xml.matchAll(/<towncode>(\w+)<\/towncode>\s*<townname>([^<]+)<\/townname>/g)]
             .map((m) => [m[2], m[1]])));
         }
-        const towncode = townCodes.get(c.cityCode)!.get(c.district);
-        if (!towncode) { miss++; continue; }
-        const sectKey = `${c.cityCode}|${towncode}`;
-        if (!sections.has(sectKey)) sections.set(sectKey, await loadSections(c.cityCode, towncode));
-        const sect = sections.get(sectKey)!.get(parsed.sect);
+        // 新竹市、嘉義市的檔案沒有分區:全市各區的段都找,段名在兩個區都有就不猜
+        const towns = townCodes.get(c.cityCode)!;
+        const towncodes = c.district === c.city ? [...towns.values()] : [towns.get(c.district)].filter((t) => t != null);
+        const found: { office: string; sectcode: string }[] = [];
+        for (const towncode of towncodes) {
+          const sectKey = `${c.cityCode}|${towncode}`;
+          if (!sections.has(sectKey)) sections.set(sectKey, await loadSections(c.cityCode, towncode));
+          const sect = sections.get(sectKey)!.get(parsed.sect);
+          if (sect && !found.some((f) => f.office === sect.office && f.sectcode === sect.sectcode)) found.push(sect);
+        }
+        const sect = found.length === 1 ? found[0] : null;
         if (!sect) { miss++; continue; }
         pos = await lotPosition(sect.office, sect.sectcode, parsed.no8);
         await sleep(RATE_MS);

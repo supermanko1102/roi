@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeCnNums, parseSiteAddress, siteAddressCandidates, toHalf } from "../etl/geocode-project-address";
+import { normAddrKey } from "../etl/addr";
+import { normalizeCnNums, onePlace, parseSiteAddress, siteAddressCandidates, splitVillage, toHalf } from "../etl/geocode-project-address";
+import { extractDoor } from "../etl/match-presale-doors";
+import { cityByName, stripArea } from "../src/lib/cities";
 import { parseLandLot } from "../etl/geocode-landlots";
 
 test("parseSiteAddress only classifies exact door, crossroad, or road", () => {
@@ -83,4 +86,32 @@ test("cnRocDate rejects rolled-over calendar dates", async () => {
   const { cnRocDate } = await import("../etl/match-permit-doors");
   assert.equal(cnRocDate("92年02月29日"), null);
   assert.equal(cnRocDate("113年02月29日"), "2024-02-29");
+});
+
+test("townships, county-level cities and cities without districts share the same address rules", () => {
+  assert.equal(parseSiteAddress("宜蘭縣", "頭城鎮", "宜蘭縣頭城鎮沙成路2巷69號旁")?.q, "宜蘭縣頭城鎮沙成路2巷69號");
+  assert.equal(parseSiteAddress("苗栗縣", "苑裡鎮", "苗栗縣苑裡鎮苑坑里6鄰苑坑60號旁")?.q, "苗栗縣苑裡鎮苑坑60號");
+  assert.equal(parseSiteAddress("新竹市", "新竹市", "新竹市新竹市埔頂路100號")?.q, "新竹市埔頂路100號");
+  assert.equal(parseSiteAddress("嘉義市", "嘉義市", "嘉義市嘉義市健康五街與湖美三路口")?.kind, "cross");
+  assert.equal(parseSiteAddress("嘉義縣", "新港鄉", "嘉義縣新港鄉中洋村"), null);
+  assert.equal(stripArea("台中市東區十甲北二街", "東區"), "十甲北二街");
+  assert.deepEqual(splitVillage("後潭里後潭４２４號"), { village: "後潭里", rest: "後潭４２４號" });
+  assert.deepEqual(splitVillage("八里大道1號"), { village: "", rest: "八里大道1號" });
+  assert.deepEqual(splitVillage("新村二街5號"), { village: "", rest: "新村二街5號" });
+});
+
+test("address keys are identical however the city name is repeated", () => {
+  const hsinchu = cityByName("新竹市")!, yilan = cityByName("宜蘭縣")!;
+  assert.equal(normAddrKey(hsinchu, "新竹市", "新竹市新竹市埔頂路１００號三樓"), "新竹市埔頂路１００號");
+  assert.equal(normAddrKey(hsinchu, "新竹市", "埔頂路１００號"), "新竹市埔頂路１００號");
+  assert.equal(normAddrKey(yilan, "礁溪鄉", "宜蘭縣礁溪鄉德陽路２４２巷５號二樓"), "宜蘭縣礁溪鄉德陽路２４２巷５號");
+  assert.equal(normAddrKey(yilan, "礁溪鄉", "德陽路２４２巷５號"), "宜蘭縣礁溪鄉德陽路２４２巷５號");
+  assert.equal(extractDoor(hsinchu, "新竹市", "新竹市新竹市埔頂路100號")?.addrKey, "新竹市埔頂路１００號");
+});
+
+test("same-named lanes far apart in one township are not guessed", () => {
+  const a = { lat: 23.9266, lng: 120.3176 }, near = { lat: 23.9268, lng: 120.3177 }, far = { lat: 23.96, lng: 120.33 };
+  assert.equal(onePlace([a, near]), a);
+  assert.equal(onePlace([a, far]), null);
+  assert.equal(onePlace([]), null);
 });

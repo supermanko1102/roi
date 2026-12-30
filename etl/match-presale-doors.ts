@@ -17,7 +17,8 @@
  * 冪等,可重跑。用法:tsx etl/match-presale-doors.ts
  */
 import { createDb } from "../db/client";
-import { cityByName, cityPrefixRe, type City } from "../src/lib/cities";
+import { cityByName, stripArea, type City } from "../src/lib/cities";
+import { normAddrKey } from "./addr";
 
 const MIN_DOOR_ROWS = 6;
 const MIN_DISTINCT_DOORS = 2;
@@ -32,15 +33,9 @@ const toFullDigits = (s: string) =>
 /** 從單筆預售地址抽門牌;非門牌型(路名、號旁、附近…)回 null */
 export function extractDoor(city: City, district: string, rawAddr: string):
   { street: string; addrKey: string; display: string } | null {
-  let s = rawAddr.trim();
-  // 反覆剝「城市+區」前綴(含「新北市永和區新北市永和區…」重複前綴的髒資料)
-  for (let i = 0; i < 3; i++) {
-    const m = s.match(cityPrefixRe);
-    if (m) s = s.slice(m[1].length);
-    if (s.startsWith(district)) s = s.slice(district.length);
-  }
+  let s = stripArea(rawAddr, district);
   // 里鄰前綴(「中成里11鄰吉安街…」)
-  s = s.replace(/^[^0-9０-９號街路段巷弄]{0,6}里[0-9０-９]{0,3}鄰?/, "");
+  s = s.replace(/^[^0-9０-９號街路段巷弄]{0,6}[村里][0-9０-９]{0,3}鄰?/, "");
   if (/附近|預定|基地|工地/.test(s)) return null;
   const idx = s.indexOf("號");
   if (idx < 0) return null;
@@ -50,7 +45,7 @@ export function extractDoor(city: City, district: string, rawAddr: string):
   const m = head.match(/^(.*[街路段巷弄])(\d+(?:之\d+)?)$/);
   if (!m || m[1].length < 2) return null;
   const display = `${m[1]}${m[2]}號`;
-  return { street: m[1], addrKey: `${city.name}${district}${toFullDigits(display)}`, display };
+  return { street: m[1], addrKey: normAddrKey(city, district, toFullDigits(display))!, display };
 }
 
 async function main() {

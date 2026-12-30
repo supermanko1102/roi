@@ -14,13 +14,17 @@
 import path from "node:path";
 import { and, eq, isNull, like, sql } from "drizzle-orm";
 import { createDb, projects, geocode_cache } from "../db/client";
-import { normalizeCnNums, parseSiteAddress, siteAddressCandidates, toHalf } from "./geocode-project-address";
+import { stripArea } from "../src/lib/cities";
+import { normalizeCnNums, onePlace, parseSiteAddress, siteAddressCandidates, toHalf } from "./geocode-project-address";
 
 const RATE_MS = 150;
 const DEFAULT_CONCURRENCY = 4;
 const NLSC = "https://api.nlsc.gov.tw/idc/TextQueryMap/";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** 門牌尾段要整段相同:「永安巷12號」不能對到「永安巷112號」或「南永安巷12號」 */
+const endsWithDoor = (content: string, door: string) => content.endsWith(door) && /[鄰村里鄉鎮市區\d]$/.test(content.slice(0, -door.length) || "區");
 
 type Item = { content: string; key: string; lng: number; lat: number; remark: string };
 
@@ -68,8 +72,8 @@ export async function locate(city: string, district: string, raw: string): Promi
   const norm = (s: string) => normalizeCnNums(toHalf(s));
 
   if (p.kind === "door") {
-    const doorPart = norm(toHalf(p.q).slice(toHalf(`${city}${district}`).length));
-    const hit = inDistrict.find((it) => it.remark.includes("門牌") && norm(it.content).endsWith(doorPart));
+    const doorPart = norm(stripArea(toHalf(p.q), district));
+    const hit = onePlace(inDistrict.filter((it) => it.remark.includes("門牌") && endsWithDoor(norm(it.content), doorPart)));
     return hit ? { lat: hit.lat, lng: hit.lng, precision: "door" } : null;
   }
 

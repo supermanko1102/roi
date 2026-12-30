@@ -1,4 +1,4 @@
-import { cityByName, cityPrefixRe, type City } from "../src/lib/cities";
+import { cityByName, cityPrefixRe, stripArea, type City } from "../src/lib/cities";
 
 const toHalfAlnum = (s: string) =>
   s.replace(/[０-９Ａ-Ｚａ-ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
@@ -23,6 +23,8 @@ export function normPermitNo(raw: string | null | undefined): string | null {
 export function normAddrKey(city: City, district: string, addr: string): string | null {
   if (!addr.includes("號")) return null;
   let key = addr.replace(/號.*$/, "號");
+  // 新竹市、嘉義市沒有分區:原始地址有時寫一次市名、有時寫兩次,一律收成一次
+  if (city.wholeCity) return `${city.name}${stripArea(key, district)}`;
   const m = key.match(cityPrefixRe);
   if (m) {
     const c = cityByName(m[1]);

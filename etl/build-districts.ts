@@ -6,17 +6,15 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { CITIES } from "../src/lib/cities";
 // @ts-expect-error mapshaper 沒有型別定義
 import mapshaper from "mapshaper";
 
 const SRC = "https://cdn.jsdelivr.net/npm/taiwan-atlas@2021.9.20/towns-10t.json";
 const OUT = path.join(import.meta.dirname, "..", "data", "districts.geojson");
 
-// 檔案預先涵蓋可能上線的城市;實際啟用由 API 端依 CITIES 過濾(上線開關)。
 // key=taiwan-atlas 的 COUNTYNAME 寫法(台),value=本專案正規名(臺)。
-const TARGETS = new Map([
-  ["桃園市", "桃園市"], ["台北市", "臺北市"], ["臺北市", "臺北市"], ["新北市", "新北市"],
-]);
+const TARGETS = new Map(CITIES.flatMap((c) => [c.name, ...c.aliases].map((n) => [n, c.name] as const)));
 
 async function main() {
   console.log(`[districts] 下載 ${SRC}`);

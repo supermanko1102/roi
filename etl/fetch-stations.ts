@@ -99,7 +99,7 @@ async function main() {
   // 各市捷運:StationOfLine 給站↔線對應、Line 給線名、Station 給座標
   // TYMC 只營運機場線,線名沿用產品慣稱「機場捷運」
   for (const city of CITIES) {
-    for (const op of city.metroOperators) {
+    for (const op of city.metroOperators ?? []) {
       const base = "https://tdx.transportdata.tw/api/basic/v2/Rail/Metro";
       const lines = await tdx(token, `${base}/Line/${op}?%24format=JSON`);
       const sol = await tdx(token, `${base}/StationOfLine/${op}?%24format=JSON`);
@@ -192,7 +192,7 @@ async function main() {
 
   // 公車站牌:TDX 分頁抓,只留名稱+座標(給 API 端算「出門有沒有公車」的密度)
   const stops: { name: string; lat: number; lng: number }[] = [];
-  for (const city of CITIES) {
+  for (const city of CITIES.filter((c) => c.tdxBusCity)) {
     for (let skip = 0; ; skip += 3000) {
       const page = await tdx(token,
         `https://tdx.transportdata.tw/api/basic/v2/Bus/Stop/City/${city.tdxBusCity}?%24select=StopName,StopPosition&%24top=3000&%24skip=${skip}&%24format=JSON`);

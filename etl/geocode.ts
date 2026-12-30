@@ -9,12 +9,16 @@
  *   tsx etl/geocode.ts --limit 200
  *   tsx etl/geocode.ts --concurrency 4 # 降速
  */
-import { and, eq, isNull, isNotNull } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, isNotNull, or } from "drizzle-orm";
 import { createDb, sale_deals, geocode_cache } from "../db/client";
-import { cityPrefixRe } from "../src/lib/cities";
+import { cityPrefixRe, stripArea } from "../src/lib/cities";
+import { onePlace, splitVillage } from "./geocode-project-address";
 
 const RATE_MS = 150;        // 每個 worker 自己的間隔
 const DEFAULT_CONCURRENCY = 6;
+// 門牌座標只用來把完工後的成交對回建案,舊房子用不到。最早三個城市當年已全部定位完,維持原樣;
+// 其他縣市只查 2013 年後完工的,省下數十萬次查詢
+const ALL_AGES = ["桃園市", "臺北市", "新北市"], BUILT_SINCE = 2013;
 const NLSC = "https://api.nlsc.gov.tw/idc/TextQueryMap/";
 
 // 全形數字/符號 → 半形(NLSC 查詢用半形,回傳 CONTENT 是全形)
@@ -28,21 +32,21 @@ async function lookup(addrKey: string, city: string, district: string): Promise<
   // parse 已保證 addr_key 帶「{城市}{區}」前綴;缺前綴的舊資料用交易的城市+區名補全
   const query = cityPrefixRe.test(addrKey) ? addrKey : `${city}${district}${addrKey}`;
   // 查詢用半形;比對時兩邊都轉半形、去掉里鄰資訊再比門牌尾段
-  const streetPart = toHalf(addrKey.replace(cityPrefixRe, "").replace(/^[^區]+區/, ""));
+  const { village, rest } = splitVillage(stripArea(addrKey, district)), streetPart = toHalf(rest);
   const res = await fetch(NLSC + encodeURIComponent(toHalf(query)), {
     headers: { "User-Agent": "Mozilla/5.0", Referer: "https://maps.nlsc.gov.tw/" },
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const xml = await res.text();
+  const xml = await res.text(), hits: { lat: number; lng: number }[] = [];
   for (const m of xml.matchAll(/<ITEM>.*?<CONTENT>(.*?)<\/CONTENT>.*?<LOCATION>(.*?)<\/LOCATION>.*?<REMARK>(.*?)<\/REMARK>.*?<\/ITEM>/gs)) {
     const [, content, location, remark] = m;
     if (!remark.includes("門牌")) continue;
-    if (!content.includes(district)) continue;           // 鎖定正確行政區
+    if (!content.includes(district) || !content.includes(village)) continue;   // 鎖定正確行政區(與村里)
     if (!toHalf(content).endsWith(streetPart)) continue; // 精確比對,避免 631巷 對到 611巷
     const [lng, lat] = location.split(",").map(Number);
-    if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+    if (Number.isFinite(lat) && Number.isFinite(lng)) hits.push({ lat, lng });
   }
-  return null;
+  return onePlace(hits);
 }
 
 async function main() {
@@ -64,6 +68,7 @@ async function main() {
     .where(and(
       isNotNull(sale_deals.addr_key),
       isNull(geocode_cache.addr_key),
+      or(inArray(sale_deals.city, ALL_AGES), gte(sale_deals.build_year, BUILT_SINCE)),
       cityArg ? eq(sale_deals.city, cityArg) : undefined,
       district ? eq(sale_deals.district, district) : undefined,
     ))
