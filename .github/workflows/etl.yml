@@ -10,21 +10,17 @@ on:
   workflow_dispatch: # 手動補跑用
     inputs:
       seasons:
-        description: "額外回填的歷史季別(空白分隔,如 110S3 110S4;留空=只跑最新一期)"
+        description: "額外回填的季別或某一期的發布日(空白分隔,如 110S3 20261211;留空=只跑最新一期)"
         required: false
         default: ""
       contracts_limit:
-        description: "契約建材抓取單次上限"
+        description: "契約建材這次抓幾案(平常不抓,留空=不抓)"
         required: false
-        default: "80"
+        default: ""
       steps:
         description: "只跑指定 ETL 步驟(逗號分隔,如 etl:presale-doors;留空=全跑。非發布日全跑會被 parse 短路擋掉,回填單一步驟用這個)"
         required: false
         default: ""
-      import_old_database:
-        description: "搬家用:先從舊的 Railway 資料庫(secret DATABASE_URL)整批複製,取代 R2 上的備份"
-        type: boolean
-        default: false
 
 concurrency:
   group: etl
@@ -91,7 +87,6 @@ jobs:
             permit-doors-
 
       - name: 從 R2 還原資料庫
-        if: ${{ !inputs.import_old_database }}
         run: etl/db-snapshot.sh restore
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -99,12 +94,6 @@ jobs:
 
       - name: 套用資料庫 migration
         run: pnpm db:migrate
-
-      - name: 從舊的 Railway 資料庫複製
-        if: ${{ inputs.import_old_database }}
-        run: etl/db-snapshot.sh import
-        env:
-          SOURCE_DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       # 走到這裡資料庫才是完整的;後面就算更新失敗,也只會備份完整的資料庫
       - name: 資料庫就緒
@@ -125,21 +114,25 @@ jobs:
           ETL_WORKFLOW: github-actions-${{ github.event_name }}
           ETL_STEPS: ${{ github.event.inputs.steps || '' }}
 
-      # 契約建材設備表:需 poppler(pdftotext)與 playwright chromium;
-      # 走真實瀏覽器故較慢,每旬限量增量,失敗與逾 30 天者自動重試(見 etl/fetch-contract-materials.ts)
+      # 契約建材設備表:2026-12 起不再每天抓,只有手動指定案數時才跑。
+      # 需 poppler(pdftotext)與 playwright chromium(見 etl/fetch-contract-materials.ts)
       - name: 安裝 poppler(pdftotext)
+        if: inputs.contracts_limit != ''
         run: sudo apt-get update && sudo apt-get install -y poppler-utils
 
       - name: 安裝 playwright chromium
+        if: inputs.contracts_limit != ''
         run: pnpm exec playwright install --with-deps chromium
 
       - name: 抓契約建材設備表(增量)
+        if: inputs.contracts_limit != ''
         run: pnpm etl:contracts -- --limit "$CONTRACTS_LIMIT"
         env:
-          CONTRACTS_LIMIT: ${{ github.event.inputs.contracts_limit || '80' }}
+          CONTRACTS_LIMIT: ${{ inputs.contracts_limit }}
 
       # 建材分類(規則式,秒級):由 contract_materials 全量重建 contract_material_facts
       - name: 建材分類(廚具/衛浴/地板等級)
+        if: inputs.contracts_limit != ''
         run: pnpm etl:materials
 
       # 原本是 Railway 的每日排程。只能讀本機證據、暫存候選,發布仍由程式的安全條件把關;

@@ -694,7 +694,7 @@ open → researching → staged → published
 | 測試與部署 | GitHub Actions `.github/workflows/ci.yml`：push `main`，測試通過才部署 |
 
 沒有常駐的資料庫。PostgreSQL 只在每日更新時於 runner 內臨時開啟，結束後備份回 R2。
-2026-12 之前網站在 Vercel、資料庫與 Agent 在 Railway。
+2026-12 之前網站在 Vercel、資料庫與 Agent 在 Railway；搬家時 Railway 已停，改用本機 7 月的資料庫當底，再由內政部補齊之後的成交。
 
 GitHub 需要的 secrets：`CLOUDFLARE_API_TOKEN`（權限：Workers Scripts 編輯、Workers R2 Storage 編輯）、
 `CLOUDFLARE_ACCOUNT_ID`；`GOOGLE_API_KEY` 給地址補正 Agent，沒設就跳過那一步。
@@ -705,7 +705,7 @@ repository variable `SITE_URL` 是網站的正式網址，換網域時改它再�
 `0 20 * * *`（UTC），台灣時間每天 04:00。流程：
 
 1. `etl/db-snapshot.sh restore`：從 R2 還原資料庫，再跑 migration。
-2. `pnpm etl:all`、契約 PDF 增量抓取、建材分類。
+2. `pnpm etl:all`。契約建材 2026-12 起不再每天抓，手動指定 `contracts_limit` 才跑。
 3. 地址補正 Agent `cycle --apply`；失敗不影響當天更新。
 4. `etl/db-snapshot.sh save`：備份回 R2。前面失敗也會備份，geocode 進度才不會白跑。
 5. `pnpm data:export` → `pnpm data:publish`：算好網站資料，只上傳有變的檔。
@@ -717,10 +717,9 @@ repository variable `SITE_URL` 是網站的正式網址，換網域時改它再�
 
 | input | 用途 |
 |---|---|
-| `seasons` | 歷史季別回填（空白分隔，如 `110S3 110S4`；留空＝只跑最新一期）|
-| `contracts_limit` | 契約建材抓取單次上限（預設 80）|
+| `seasons` | 回填季別或某一期的發布日（空白分隔，如 `110S3 20261211`；留空＝只跑最新一期）。單期檔內政部約保留三個月 |
+| `contracts_limit` | 契約建材這次抓幾案（留空＝不抓）|
 | `steps` | 只跑指定的 ETL 步驟 |
-| `import_old_database` | 搬家用：從 secret `DATABASE_URL` 指到的舊資料庫整批複製，逐表核對筆數 |
 
 歷史回填首輪會對 NLSC geocode 大量新門牌，可能跑數小時；進度存 `geocode_cache`，
 ETL 步驟 290 分鐘超時後仍會備份，重跑即續傳。
