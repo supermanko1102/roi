@@ -937,6 +937,7 @@ export class IslandWorld {
     g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
     this.tags = []; this.doors = [];
     const exag = this.u.uExag.value, unit = this.u.uUnit.value, taken: Rect[] = [...this.covered];
+    const plates: (() => void)[] = [];
     /** 立牌:白底字牌+一根細桿插在 (footX, foot)。aside=原位擠不下時可以往旁邊挪,用斜桿連回島上 */
     const sign = (text: string, footX: number, foot: number, o: { size: number; bg?: string; fg: string; hit?: Hit; pole?: number; halo?: string; aside?: boolean }) => {
       g.font = `700 ${o.size}px ${FONT}`;
@@ -948,12 +949,18 @@ export class IslandWorld {
       const [x, y] = spot, rect: Rect = [x - w / 2, y - h / 2, w, h], moved = spot !== home;
       taken.push(rect);
       if (o.hit) this.tags.push({ rect, hit: o.hit });
-      if (o.bg) {
-        if (o.pole) { g.strokeStyle = o.bg; g.lineWidth = 2; g.beginPath(); g.moveTo(moved ? Math.max(rect[0] + 4, Math.min(rect[0] + w - 4, footX)) : x, y < foot ? y + h / 2 : y - h / 2); g.lineTo(footX, foot); g.stroke(); }
-        g.fillStyle = o.bg; g.beginPath(); g.roundRect(...rect, 3); g.fill();
+      if (o.bg && o.pole) {
+        g.strokeStyle = o.bg; g.lineWidth = 2; g.beginPath();
+        g.moveTo(moved ? Math.max(rect[0] + 4, Math.min(rect[0] + w - 4, footX)) : x, y < foot ? y + h / 2 : y - h / 2); g.lineTo(footX, foot); g.stroke();
       }
-      if (o.halo) { g.strokeStyle = o.halo; g.lineWidth = 4; g.strokeText(text, x, y + 1); }
-      g.fillStyle = o.fg; g.fillText(text, x, y + 1);
+      const plate = () => {
+        g.font = `700 ${o.size}px ${FONT}`;
+        if (o.bg) { g.fillStyle = o.bg; g.beginPath(); g.roundRect(...rect, 3); g.fill(); }
+        if (o.halo) { g.strokeStyle = o.halo; g.lineWidth = 4; g.strokeText(text, x, y + 1); }
+        g.fillStyle = o.fg; g.fillText(text, x, y + 1);
+      };
+      // 挪到旁邊的牌子桿子比較長:等桿子都畫完再畫字牌,才不會劃過別人的字
+      if (o.aside) plates.push(plate); else plate();
       return true;
     };
 
@@ -1017,6 +1024,7 @@ export class IslandWorld {
         : sign(`${b.label} ${value}`, p.x, p.y, whole ? { size: 13, bg: "#f6ecce", fg: "#5d5236", hit, pole: 9, aside: true } : { size: 12, fg: "#5d5236", hit, halo: "rgba(248,240,216,.85)" });
       if (placed) left--;
     }
+    for (const plate of plates) plate();
   }
 
   dispose() {
