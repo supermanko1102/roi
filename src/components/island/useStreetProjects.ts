@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { summaryFromFeature } from "@/components/product-kit";
 import { refKey, type ProjectRef, type Stop, type View } from "@/lib/island-blocks";
-import type { IslandProject } from "@/lib/island-core";
 import { toXY } from "@/lib/island-geo";
 import { LINE_COLOR } from "@/lib/map-colors";
-import { enrichNearestTransport, filterPoints, sortSummaries, townHouses, withRecentPrices, type StreetFilters } from "@/lib/map-view";
+import { enrichNearestTransport, filterPoints, sortSummaries, townHouses, type StreetFilters } from "@/lib/map-view";
 import type { PresaleFC, StationFC, TransportStop } from "@/lib/map-types";
 
 const fetchJson = <T,>(url: string): Promise<T> => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); });
 
 /** 放大到街道後用的資料:每個有座標的建案(約 3 千個)與車站,一次載入,篩選、排序、名牌都在瀏覽器算 */
-export function useStreetProjects(o: { on: boolean; filters: StreetFilters; recent: IslandProject[] | undefined; view: View | null; scoped: boolean; marked: ProjectRef | null }) {
-  const { on, filters, recent, view, scoped, marked } = o, { rooms } = filters;
+export function useStreetProjects(o: { on: boolean; filters: StreetFilters; view: View | null; scoped: boolean; marked: ProjectRef | null }) {
+  const { on, filters, view, scoped, marked } = o, { rooms } = filters;
   const [points, setPoints] = useState<{ rooms: string; data: PresaleFC } | null>(null);
   const [stations, setStations] = useState<StationFC | null>(null);
   const [failed, setFailed] = useState(false);
@@ -40,9 +39,8 @@ export function useStreetProjects(o: { on: boolean; filters: StreetFilters; rece
 
   const all = useMemo(() => {
     if (!points) return null;
-    const priced = points.rooms === "all" ? withRecentPrices(points.data, recent ?? []) : points.data;
-    return enrichNearestTransport(priced, transport.filter((t) => t.kind === "station"), transport.filter((t) => t.kind === "interchange"));
-  }, [points, recent, transport]);
+    return enrichNearestTransport(points.data, transport.filter((t) => t.kind === "station"), transport.filter((t) => t.kind === "interchange"));
+  }, [points, transport]);
   const byKey = useMemo(() => new Map((all?.features ?? []).map((f) => [`${f.properties.city}|${f.properties.district}|${f.properties.name}`, f])), [all]);
   const shown = useMemo(() => filterPoints(all, filters), [all, filters]);
 

@@ -2,10 +2,11 @@ import { and, eq, gte, isNotNull, lte, type SQL } from "drizzle-orm";
 import { db, buildings, building_community, communities, projects, room_stats } from "./db";
 import { ageBand, type AgeBand } from "@/lib/age";
 import type { RoomBand } from "@/lib/rooms";
-import type { ProjectMetrics } from "@/lib/metrics-core";
+import { headline, type ProjectMetrics } from "@/lib/metrics-core";
+import type { SiteFacts } from "./project-detail";
 
 // 統一點位:建案(presale_deals 彙總)與棟級(sale_deals 歸戶)合流成單一實體,
-// 屋齡帶是屬性不是頻道。/api/points 與 /api/zones 共用,口徑才不會漂移。
+// 屋齡帶是屬性不是頻道。band 只給生活圈屋齡統計(compute-zone-bands)用;網站上建案的分類看 lib/stage。
 
 export type UnifiedPoint = {
   kind: "presale" | "resale";     // 資料來源(預售彙總 vs 中古歸戶),非使用者面向的分類
@@ -128,17 +129,23 @@ export async function loadUnifiedPoints(opts: { bbox?: Bbox; city?: string; dist
   return pts;
 }
 
-// metrics(key=城市|區|建案名)給定時,建案點附上近一年成交與解約率;null 值一律省略以控制 payload
-function metricProps(m: ProjectMetrics | undefined) {
-  if (!m) return {};
+// 建案的分類、價格與近況用建案頁算好的同一組(key=城市|區|建案名);null 值一律省略以控制 payload。
+// 選了房型時,完工且該房型近兩年轉售夠多的改用轉售價,其他維持該房型的預售中位數。
+function siteProps(p: UnifiedPoint, f: SiteFacts, m: ProjectMetrics | undefined, rooms?: RoomBand) {
+  const h = rooms ? headline({ n: p.deal_count, price: p.price, total: p.median_total, area: p.median_area }, null, f.resaleBy.get(rooms) ?? null) : f.headline;
   return {
-    ...(m.recent_n > 0 ? { recent_n: m.recent_n } : {}),
-    ...(m.last_deal ? { last_deal: m.last_deal } : {}),
-    ...(m.cancel_rate != null && m.cancel_rate > 0 ? { cancel_rate: m.cancel_rate } : {}),
+    stage: f.stage,
+    price: h.price != null ? +h.price.toFixed(1) : null,
+    median_total: h.total != null ? +h.total.toFixed(0) : null,
+    ...(h.area != null ? { median_area: +h.area.toFixed(1) } : {}),
+    ...(h.basis === "resale" ? { resale_n: h.n } : {}),
+    ...(f.recent_n > 0 ? { recent_n: f.recent_n } : {}),
+    ...(f.last_deal ? { last_deal: f.last_deal } : {}),
+    ...(m?.cancel_rate ? { cancel_rate: m.cancel_rate } : {}),
   };
 }
 
-export function toFeatureCollection(pts: UnifiedPoint[], metrics?: Map<string, ProjectMetrics> | null) {
+export function toFeatureCollection(pts: UnifiedPoint[], facts: Map<string, SiteFacts>, metrics: Map<string, ProjectMetrics>, rooms?: RoomBand) {
   // 部分地址只能定位到同一個道路/街廓中心，造成不同建案共用完全相同座標。
   // 群聚解除後若仍重疊，使用者會誤以為「2 筆」其實只有 1 案；僅在輸出地圖時環狀展開。
   const renderCoordinates = new Map<UnifiedPoint, [number, number]>();
@@ -170,19 +177,11 @@ export function toFeatureCollection(pts: UnifiedPoint[], metrics?: Map<string, P
       type: "Feature" as const,
       geometry: { type: "Point" as const, coordinates: renderCoordinates.get(p) ?? [p.lng, p.lat] },
       properties: {
-        kind: p.kind, band: p.band, city: p.city, district: p.district,
-        price: p.price != null ? +p.price.toFixed(1) : null,
-        deal_count: p.deal_count,
-        median_total: p.median_total != null ? +p.median_total.toFixed(0) : null,
-        ...(p.median_area != null ? { median_area: +p.median_area.toFixed(1) } : {}),
+        city: p.city, district: p.district, deal_count: p.deal_count,
         ...(p.households != null ? { households: p.households } : {}),
         ...(p.name ? { name: p.name } : {}),
-        ...(p.addr_key ? { addr_key: p.addr_key } : {}),
-        ...(p.building_type ? { building_type: p.building_type } : {}),
-        ...(p.build_year != null ? { build_year: p.build_year } : {}),
         ...(p.cancel_count > 0 ? { cancel_count: p.cancel_count } : {}),
-        ...(metrics && p.kind === "presale" && p.name
-          ? metricProps(metrics.get(`${p.city}|${p.district}|${p.name}`)) : {}),
+        ...siteProps(p, facts.get(`${p.city}|${p.district}|${p.name}`)!, metrics.get(`${p.city}|${p.district}|${p.name}`), rooms),
       },
     })),
   };

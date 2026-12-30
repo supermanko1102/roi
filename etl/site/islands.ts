@@ -6,10 +6,12 @@ import { toXY } from "@/lib/island-geo";
 import { areaPrice, type IslandArea, type IslandProject, type IslandsPayload } from "@/lib/island-core";
 import { RECENT_MIN_DEALS } from "@/lib/metrics-core";
 import { loadUnifiedPoints } from "./points";
+import type { SiteFacts } from "./project-detail";
 import { getProjectMetrics, projectKey } from "./project-metrics";
 
 // 首頁島圖的數字:每個生活圈/行政區近一年的一坪行情,加上島上的建案。
-// 形狀在 public/geo/islands.json,用 key 對起來。價格口徑與建案指標共用 project-metrics。
+// 形狀在 public/geo/islands.json,用 key 對起來。島的行情只用近一年預售;
+// 房子牌子上的價格用建案的主要價格(完工後可能是轉售價),跟放大後、建案頁同一個數字。
 
 type Shape = { key: string; contains: (lng: number, lat: number) => boolean };
 let shapes: Shape[] | null = null;
@@ -25,26 +27,27 @@ function zoneShapes(): Shape[] {
   return shapes;
 }
 
-export async function loadIslands(): Promise<IslandsPayload> {
+export async function loadIslands(facts: Map<string, SiteFacts>): Promise<IslandsPayload> {
   const [points, metrics] = await Promise.all([loadUnifiedPoints({ kind: "presale" }), getProjectMetrics()]);
-  const projects: IslandProject[] = [];
+  const projects: IslandProject[] = [], market: { price: number; deals: number }[] = [];
   const where: [number, number][] = [];
   let asOf: string | null = null;
   for (const p of points) {
     if (!p.name) continue;
-    const m = metrics.get(projectKey(p.city, p.district, p.name));
+    const key = projectKey(p.city, p.district, p.name), m = metrics.get(key), shown = facts.get(key)?.headline.price;
     if (!m || m.recent_n < RECENT_MIN_DEALS || m.recent_price == null) continue;
     if (m.last_deal && (!asOf || m.last_deal > asOf)) asOf = m.last_deal;
     const [x, y] = toXY(p.lng, p.lat);
     projects.push({
       name: p.name, city: p.city, district: p.district,
-      price: m.recent_price, deals: m.recent_n, at: [Math.round(x), Math.round(y)],
+      price: +(shown ?? m.recent_price).toFixed(1), deals: m.recent_n, at: [Math.round(x), Math.round(y)],
     });
+    market.push({ price: m.recent_price, deals: m.recent_n });
     where.push([p.lng, p.lat]);
   }
 
   const build = (key: string, members: number[]): IslandArea => ({
-    key, ...areaPrice(members.map((i) => projects[i])),
+    key, ...areaPrice(members.map((i) => market[i])),
     projects: members.sort((a, b) => projects[a].price - projects[b].price),
   });
   const byDistrict = new Map<string, number[]>();

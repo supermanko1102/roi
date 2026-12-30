@@ -1,6 +1,5 @@
 import { haversineM } from "@/lib/geo";
-import type { IslandProject } from "@/lib/island-core";
-import { refKey, type TownHouse } from "@/lib/island-blocks";
+import type { TownHouse } from "@/lib/island-blocks";
 import { toXY } from "@/lib/island-geo";
 import { NEAR_IC_M, NEAR_METRO_M, TOTAL_FILTERS } from "@/lib/map-const";
 import type { PresaleFC, TransportStop } from "@/lib/map-types";
@@ -38,7 +37,7 @@ export type PointFilter = {
   householdMax: number | null;
   nearMetro: boolean;
   nearIC: boolean;
-  activeOnly?: boolean;   // 只留近一年有成交的案(還在賣的)
+  activeOnly?: boolean;   // 只留近一年有成交的案
 };
 
 /** 清單排序:每一種都對應買家的一個問題;沒有該數字的案一律排最後。 */
@@ -117,16 +116,6 @@ export function writeStreetFilters(f: StreetFilters, q: URLSearchParams) {
   if (f.householdMax != null) q.set("households_max", String(f.householdMax));
   for (const [key, on] of [["metro", f.nearMetro], ["ic", f.nearIC], ["active", f.activeOnly], ["cancel", f.showCancel]] as const) if (on) q.set(key, "1");
   if (f.sort !== "recent") q.set("sort", f.sort);
-}
-
-/** 近一年樣本夠的案改用近一年的一坪價:同一棟房子遠看近看、牌子和清單都是同一個數字 */
-export function withRecentPrices(base: PresaleFC | null, projects: IslandProject[]): PresaleFC | null {
-  if (!base) return null;
-  const recent = new Map(projects.map((p) => [refKey(p), p.price]));
-  return { ...base, features: base.features.map((f) => {
-    const price = recent.get(refKey({ city: f.properties.city, district: f.properties.district, name: f.properties.name ?? "" }));
-    return price == null ? f : { ...f, properties: { ...f.properties, price } };
-  }) };
 }
 
 /** 街道上的房子與名牌。牌子寫一坪價;選了房型就改成該房型的總價 */

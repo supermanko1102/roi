@@ -4,6 +4,7 @@ import { cityDisplay } from "@/lib/cities";
 import { walkMinutes } from "@/lib/geo";
 import { LIST_SORTS, type ListSort } from "@/lib/map-view";
 import type { PresaleFeature } from "@/lib/map-types";
+import { STAGE_LABEL, type Stage } from "@/lib/stage";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,8 @@ export type ProjectSummary = {
   deals: number;
   cancels: number;
   stationM: number | null;
+  stage: Stage;
+  resaleN: number;                 // 價格用轉售時,近兩年轉售筆數
   recentN: number;                 // 近一年成交筆數
   lastDeal: string | null;
   cancelRate: number | null;
@@ -41,6 +44,8 @@ export function summaryFromFeature(f: PresaleFeature): ProjectSummary {
     deals: +(p.deal_count ?? 0),
     cancels: +(p.cancel_count ?? 0),
     stationM: p.st_m == null ? null : +p.st_m,
+    stage: p.stage,
+    resaleN: +(p.resale_n ?? 0),
     recentN: +(p.recent_n ?? 0),
     lastDeal: p.last_deal ?? null,
     cancelRate: p.cancel_rate == null ? null : +p.cancel_rate,
@@ -92,8 +97,9 @@ export function ComparePanel({ open, saved, onClose, onRemove, onOpen }: {
                 <h3 className="mb-[7px] mr-7 mt-[5px] min-h-[42px] text-[17px] font-bold leading-[1.35]">{p.name}</h3>
                 <Button variant="link" className="mb-[13px] h-auto p-0 text-[13px] font-bold text-sea no-underline hover:underline"
                   onClick={() => onOpen(p)}>查看成交紀錄 →</Button>
+                <CompareRow label="狀態" value={STAGE_LABEL[p.stage]} />
                 <CompareRow label="成交總價" value={money(p.total)} />
-                <CompareRow label="單價" value={price(p.price)} />
+                <CompareRow label="單價" value={price(p.price)} hint={p.resaleN ? `近兩年轉售 ${p.resaleN} 筆` : p.stage === "presale" ? undefined : "預售時的價格"} />
                 <CompareRow label="坪數" value={p.area == null ? "—" : `${Math.round(p.area)} 坪`} />
                 <CompareRow label="成交樣本" value={`${p.deals} 筆`} hint={p.recentN ? `近一年 ${p.recentN} 筆` : "近一年無成交"} />
                 <CompareRow label="最近車站" value={walk(p.stationM) == null ? "—" : `${walk(p.stationM)} 分`} />
@@ -145,7 +151,7 @@ export function ProjectRow({ project: p, onOpen, onPoint }: {
       <span className="min-w-0 flex-1">
         <b className="block truncate text-[16px]">{p.name}</b>
         <span className="block text-[13px] text-ink-soft">
-          {cityDisplay(p.city)}{p.district}・{p.recentN > 0 ? `近一年 ${p.recentN} 筆` : p.lastDeal ? `最後成交 ${p.lastDeal.slice(0, 7)}` : `${p.deals} 筆`}
+          {cityDisplay(p.city)}{p.district}・{STAGE_LABEL[p.stage]}・{p.recentN > 0 ? `近一年 ${p.recentN} 筆` : p.lastDeal ? `最後成交 ${p.lastDeal.slice(0, 7)}` : `${p.deals} 筆`}
         </span>
         {p.cancels > 0 && <span className="mt-0.5 block text-[13px] text-[#a23e2d]">解約 {p.cancels} 筆</span>}
       </span>

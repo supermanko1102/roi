@@ -3,11 +3,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DataConfidence, Fact, Figure, fmtP, median, PriceTimeline, sectionTitle,
 } from "./drawer-kit";
-import { headlinePrice, type ProjectMetrics } from "@/lib/metrics-core";
+import type { Headline, ProjectMetrics } from "@/lib/metrics-core";
 import BuildingGrid from "./BuildingGrid";
 import DealList, { type ListDeal } from "./DealList";
 import { parseStack, unitLabel } from "@/lib/deal-unit";
 import { projectPath } from "@/lib/project-url";
+import { stageText, type ProjectStage } from "@/lib/stage";
 
 type PDeal = {
   deal_date: string | null; total_price: number | null; area_ping: number | null;
@@ -33,8 +34,8 @@ export type PDetail = {
     use_issue_date: string | null; phases: number;
   } | null;
   metrics?: ProjectMetrics | null;
-  band: string;
-  build_year: number | null;
+  stage: ProjectStage;
+  headline: Headline;
   deals: PDeal[];
   resales: Resale[];
   unit_doors?: UnitDoor[];
@@ -80,9 +81,6 @@ export default function ProjectDrawer({ city, district, name, saved, onToggleSav
     .filter((d) => d.floor_no != null && parseStack(d.unit_id) != null).length >= 3, [detail]);
   const view = gridable ? dealView : "list";
 
-  const age = detail?.build_year ? new Date().getFullYear() - detail.build_year : null;
-  const presale = detail?.band === "presale";
-
   // 交屋後轉售的一坪中位價。
   // 店面單價遠高於住宅,拆開計算避免拉高住宅轉售中位。
   const resales = detail?.resales ?? [];
@@ -112,9 +110,12 @@ export default function ProjectDrawer({ city, district, name, saved, onToggleSav
     scrollToTabs();
   };
 
+  // 大字已經是轉售價時,這裡改放預售時的價格,同一件事不寫兩次
+  const onResale = detail?.headline.basis === "resale", before = onResale ? detail.project.unit_price : null;
   const asides = resaleMedian == null && storeMedian == null ? null : (
     <ul className="m-0 list-none p-0 text-[15px] leading-[1.7]">
-      {resaleMedian != null && (
+      {before != null && <li>預售時一坪約 <b className="tabular-nums">{fmtP(before)}</b> 萬（{active.length} 筆）。</li>}
+      {!onResale && resaleMedian != null && (
         <li>交屋後轉售一坪約 <b className="tabular-nums">{fmtP(resaleMedian)}</b> 萬（{homeResales.length} 筆）。</li>
       )}
       {storeMedian != null && <li>店面轉售一坪約 <b className="tabular-nums">{fmtP(storeMedian)}</b> 萬（{storeResales.length} 筆，不算進住宅）。</li>}
@@ -123,13 +124,13 @@ export default function ProjectDrawer({ city, district, name, saved, onToggleSav
   const p = detail?.project;
   if (err) return <p role="status" className="py-10 text-center text-[15px] text-ink-soft">載入失敗，請重新整理再試一次。</p>;
   if (!detail || !p) return <p role="status" className="py-10 text-center text-[15px] text-ink-soft">成交紀錄載入中…</p>;
-  const head = headlinePrice(p.unit_price, detail.metrics);
+  const head = detail.headline, { stage } = detail;
 
   const parts: [DrawerSection, string, number | null][] = [
     ["overview", "價格走勢", null], ["deals", "成交", listRows.length],
   ];
   const trend = <PriceTimeline wide={page} deals={active} resales={homeResales}
-    handover={detail.community?.use_issue_date ?? detail.community?.first_reg ?? null} />;
+    handover={stage.completed && stage.year_only ? `${stage.completed.slice(0, 4)}-07-01` : stage.completed} />;
   const basics = (
               <section aria-label="建案基本資料">
                 <h2 className={sectionTitle}>基本資料</h2>
@@ -138,6 +139,7 @@ export default function ProjectDrawer({ city, district, name, saved, onToggleSav
                   <Fact label="建造執照" value={detail.community?.permit_no} />
                   {detail.community?.use_issue_date
                     ? <Fact label="使照發照" value={detail.community.use_issue_date} />
+                    : stage.year_only ? <Fact label="完工" value={`約 ${stage.completed!.slice(0, 4)} 年`} />
                     : <Fact label="首次登記" value={detail.community?.first_reg} />}
                   <Fact label="申報備查" value={detail.community?.declare_date} />
                   <Fact label="成交筆數" value={`${active.length} 筆`} />
@@ -223,14 +225,14 @@ export default function ProjectDrawer({ city, district, name, saved, onToggleSav
         <a href={projectPath(city, district, name)} className="flex h-11 items-center rounded-lg bg-deep px-3 text-[15px] font-bold text-white no-underline">看完整頁面</a>
       </div>
       <p className="text-[14px] text-ink-soft">
-        {presale ? "預售中" : age != null && age <= 1 ? "新成屋" : `${age} 年屋`}{detail.community?.street ? `，${detail.community.street}` : ""}
+        {stageText(stage)}{detail.community?.street ? `，${detail.community.street}` : ""}
       </p>
       <div className="my-3 flex flex-wrap justify-between gap-x-4 gap-y-3 [&_b]:text-[28px]">
         <Figure label="一坪約" value={head.price == null ? null : fmtP(head.price)} unit="萬" />
-        <Figure label="一戶約" value={p.median_total == null ? null : Math.round(+p.median_total).toLocaleString()} unit="萬" />
-        <Figure label="坪數約" value={p.median_area == null ? null : `${Math.round(+p.median_area)}`} unit="坪" />
+        <Figure label="一戶約" value={head.total == null ? null : Math.round(+head.total).toLocaleString()} unit="萬" />
+        <Figure label="坪數約" value={head.area == null ? null : `${Math.round(+head.area)}`} unit="坪" />
       </div>
-      <p className="mb-2 text-[13px] text-ink-soft">{head.recent ? `一坪價是近一年 ${detail.metrics!.recent_n} 筆的中位數，總價和坪數（含車位）是全部 ${active.length} 筆的` : `全部 ${active.length} 筆預售成交的中位數，總價和坪數含車位`}{listRows[0]?.deal_date ? `，最近一筆 ${listRows[0].deal_date}` : ""}。</p>
+      <p className="mb-2 text-[13px] text-ink-soft">{onResale ? `近兩年 ${head.n} 筆轉售的中位數，總價和坪數含車位` : head.basis === "recent" ? `一坪價是近一年 ${head.n} 筆的中位數，總價和坪數（含車位）是全部 ${active.length} 筆的` : `全部 ${active.length} 筆預售成交的中位數，總價和坪數含車位`}{listRows[0]?.deal_date ? `，最近一筆 ${listRows[0].deal_date}` : ""}。</p>
       {asides}
       <div ref={tabsAnchorRef} className="h-0" aria-hidden="true" />
       <div role="tablist" aria-label="建案資料分區" className="sticky -top-1 z-20 -mx-5 my-3 flex bg-sun px-3 max-mob:-mx-4">

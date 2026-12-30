@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  cancelRate, headlinePrice, recentPriceUsable, weightedMedian,
+  cancelRate, recentPriceUsable, weightedMedian,
 } from "../src/lib/metrics-core";
 import { sortSummaries } from "../src/lib/map-view";
 import type { ProjectSummary } from "../src/components/product-kit";
@@ -26,7 +26,7 @@ test("cancel rate needs enough deals", () => {
 test("list sorting puts projects without the number last", () => {
   const base: ProjectSummary = {
     key: "", name: "", city: "桃園市", district: "中壢區", lng: 121, lat: 25, price: 40, total: 1200, area: 30,
-    deals: 10, cancels: 0, stationM: null, recentN: 0, lastDeal: null,
+    deals: 10, cancels: 0, stationM: null, stage: "presale" as const, resaleN: 0, recentN: 0, lastDeal: null,
     cancelRate: null,
   };
   const list: ProjectSummary[] = [
@@ -36,12 +36,6 @@ test("list sorting puts projects without the number last", () => {
   ];
   assert.deepEqual(sortSummaries(list, "price").map((p) => p.key), ["c", "a", "b"]);
   assert.deepEqual(sortSummaries(list, "recent").map((p) => p.key), ["c", "a", "b"]);
-});
-
-test("headline price uses the last year only with enough deals", () => {
-  assert.deepEqual(headlinePrice(40, { recent_n: 3, recent_price: 46 }), { recent: true, price: 46 });
-  assert.deepEqual(headlinePrice(40, { recent_n: 2, recent_price: 46 }), { recent: false, price: 40 });
-  assert.deepEqual(headlinePrice(null, null), { recent: false, price: null });
 });
 
 test("quarter medians drop thin quarters", async () => {

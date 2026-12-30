@@ -39,8 +39,25 @@ export function cancelRate(deals: number, cancels: number): number | null {
   return +((cancels / total) * 100).toFixed(1);
 }
 
-/** 對外顯示的一坪價:近一年樣本夠就用近一年(跟島圖同一個數字),不夠才退回歷來中位數 */
-export function headlinePrice(overall: number | null | undefined, m?: Pick<ProjectMetrics, "recent_n" | "recent_price"> | null): { recent: boolean; price: number | null } {
-  const recent = m != null && m.recent_n >= RECENT_MIN_DEALS && m.recent_price != null;
-  return { recent, price: recent ? m.recent_price : overall == null ? null : +overall };
+export function medianOf(values: (number | null | undefined)[]): number | null {
+  const s = values.filter((v): v is number => v != null && Number.isFinite(+v)).map(Number).sort((a, b) => a - b);
+  return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : null;
+}
+
+/** 完工後改用轉售價的門檻:近幾年、至少幾筆。轉手比預售少得多,只看一年多半湊不到 */
+export const RESALE_WINDOW_YEARS = 2;
+export const RESALE_MIN_DEALS = 3;
+
+export type Typical = { n: number; price: number | null; total: number | null; area: number | null };
+/** 對外顯示的主要價格。全站(地圖、清單、搜尋、建案頁)都用這一組,由每日匯出算好 */
+export type Headline = Typical & { basis: "resale" | "recent" | "all" };
+
+/**
+ * 完工且近兩年轉售夠多 → 轉售中位價;否則近一年預售夠多 → 近一年中位價(跟島圖的行情同一個數字);再不夠 → 歷來預售中位數。
+ * 總價與坪數跟著同一批成交走;近一年只換一坪價,總價與坪數仍是歷來預售。
+ */
+export function headline(presale: Typical, m: Pick<ProjectMetrics, "recent_n" | "recent_price"> | null | undefined, resale: Typical | null): Headline {
+  if (resale && resale.n >= RESALE_MIN_DEALS && resale.price != null) return { basis: "resale", ...resale };
+  if (m && m.recent_n >= RECENT_MIN_DEALS && m.recent_price != null) return { ...presale, basis: "recent", n: m.recent_n, price: m.recent_price };
+  return { basis: "all", ...presale };
 }

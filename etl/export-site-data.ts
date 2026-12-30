@@ -13,8 +13,8 @@ import { SITE_FILES, detailKey, pointsFile } from "../src/lib/site-data";
 import { db, district_band_stats, etl_runs, pool, projects, zone_band_stats } from "./site/db";
 import { loadIslands } from "./site/islands";
 import { loadUnifiedPoints, toFeatureCollection } from "./site/points";
-import { loadProjectDetail } from "./site/project-detail";
-import { getProjectMetrics } from "./site/project-metrics";
+import { loadProjectDetail, type SiteFacts } from "./site/project-detail";
+import { getProjectMetrics, projectKey } from "./site/project-metrics";
 
 const OUT = path.resolve(process.argv[2] ?? ".site-data"), WORKERS = 8, MIN_SAMPLES = 5;
 
@@ -63,23 +63,17 @@ async function main() {
   }).from(projects).orderBy(projects.city, projects.district, projects.name);
   if (!list.length) throw new Error("資料庫裡沒有建案,不匯出");
 
-  write(SITE_FILES.projectIndex, list.filter((p) => !p.is_demo && p.district).map(({ lat, is_demo, ...p }) => ({ ...p, geo: lat != null })));
-  write(SITE_FILES.islands, await loadIslands());
-  write(SITE_FILES.districts, await districts());
-  write(SITE_FILES.zones, await zones());
-  write(SITE_FILES.stations, geojson("stations"));
-  write(SITE_FILES.railLines, geojson("rail-lines"));
-  for (const rooms of [undefined, ...ROOM_BANDS]) write(pointsFile(rooms), toFeatureCollection(await loadUnifiedPoints({ rooms, kind: "presale" }), metrics));
-  const [run] = await db.select({ id: etl_runs.id, git_sha: etl_runs.git_sha, completed_at: etl_runs.completed_at, metrics: etl_runs.metrics })
-    .from(etl_runs).where(eq(etl_runs.status, "success")).orderBy(desc(etl_runs.completed_at)).limit(1);
-  if (run) write(SITE_FILES.health, run);
-
-  const queue = [...list], packs = new Map<string, string[]>();
+  const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);   // 台灣日期
+  const dataDate = [...metrics.values()].reduce((a, m) => (m.last_deal && m.last_deal > a && m.last_deal <= today ? m.last_deal : a), "") || today;
+  // 先算每個建案,地圖、清單、搜尋再用同一組分類與價格
+  const queue = [...list], packs = new Map<string, string[]>(), facts = new Map<string, SiteFacts>();
   let missing = 0;
   await Promise.all(Array.from({ length: WORKERS }, async () => {
     for (let p = queue.pop(); p; p = queue.pop()) {
-      const detail = await loadProjectDetail(p.city, p.district, p.name);
-      if (!detail) { missing++; continue; }
+      const found = await loadProjectDetail(p.city, p.district, p.name, today, dataDate);
+      if (!found) { missing++; continue; }
+      const { detail, site } = found;
+      facts.set(projectKey(p.city, p.district, p.name), site);
       const { file, id } = await detailKey(p.city, p.district, p.name);
       packs.set(file, [...packs.get(file) ?? [], `${id} ${JSON.stringify(detail)}`]);
     }
@@ -87,6 +81,19 @@ async function main() {
   if (missing) throw new Error(`${missing} 個建案查不到詳情`);
   fs.mkdirSync(path.join(OUT, "projects"), { recursive: true });
   for (const [file, lines] of packs) fs.writeFileSync(path.join(OUT, file), lines.sort().join("\n"));
+  write(SITE_FILES.projectIndex, list.filter((p) => !p.is_demo && p.district).map(({ lat, is_demo, unit_price, ...p }) => ({
+    ...p, geo: lat != null, unit_price: facts.get(projectKey(p.city, p.district, p.name))!.headline.price,
+  })));
+  write(SITE_FILES.islands, await loadIslands(facts));
+  write(SITE_FILES.districts, await districts());
+  write(SITE_FILES.zones, await zones());
+  write(SITE_FILES.stations, geojson("stations"));
+  write(SITE_FILES.railLines, geojson("rail-lines"));
+  for (const rooms of [undefined, ...ROOM_BANDS]) write(pointsFile(rooms), toFeatureCollection(await loadUnifiedPoints({ rooms, kind: "presale" }), facts, metrics, rooms));
+  const [run] = await db.select({ id: etl_runs.id, git_sha: etl_runs.git_sha, completed_at: etl_runs.completed_at, metrics: etl_runs.metrics })
+    .from(etl_runs).where(eq(etl_runs.status, "success")).orderBy(desc(etl_runs.completed_at)).limit(1);
+  if (run) write(SITE_FILES.health, run);
+
   console.log(`[export] ${list.length} 個建案 → ${path.relative(process.cwd(), OUT) || OUT}(${((Date.now() - started) / 1000).toFixed(1)} 秒)`);
 }
 

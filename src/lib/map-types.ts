@@ -1,4 +1,5 @@
 import type { Feature, FeatureCollection, Point } from "geojson";
+import type { Stage } from "@/lib/stage";
 
 /**
  * 前端地圖資料的型別契約。
@@ -6,24 +7,21 @@ import type { Feature, FeatureCollection, Point } from "geojson";
  * 島形=/geo/islands.json、車站=/api/stations。後端改欄位名時這裡跟著改,tsc 會揪出所有引用點。
  */
 
-/** 建案/棟級統一點位屬性(選配欄位後端輸出時會省略) */
+/** 建案點位屬性(選配欄位後端輸出時會省略) */
 export type PresaleProps = {
-  kind: "presale" | "resale";
-  band: string;                   // 屋齡帶;"presale"=預售中
+  stage: Stage;                   // 預售中/新成屋/中古屋/預售已結束
   city: string;
   district: string;
-  price: number | null;           // 扣車位中位單價(萬/坪)
+  price: number | null;           // 主要價格,扣車位(萬/坪);選法見 metrics-core 的 headline
   deal_count: number;
   median_total: number | null;    // 中位總價(萬)
   median_area?: number;           // 中位坪數(建案才有)
   households?: number;            // 預售備查層棟戶數
   name?: string;
-  addr_key?: string;
-  building_type?: string;
-  build_year?: number;
+  resale_n?: number;              // 主要價格用轉售時,近兩年轉售筆數
   cancel_count?: number;
   // 建案指標(lib/project-metrics;算不出來就省略)
-  recent_n?: number;              // 近一年成交筆數
+  recent_n?: number;              // 近一年成交筆數(預售+轉售)
   last_deal?: string;             // 最近成交日
   cancel_rate?: number;           // 解約率 %
   // 以下由前端 enrich 補上(最近車站/交流道)

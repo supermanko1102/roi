@@ -113,7 +113,7 @@ export default function IslandHome() {
   const picked = blocks.find((b) => b.key === area) ?? null;
   const unit = level === "zone" ? "生活圈" : "行政區";
   const loaded = blocks.length > 0;
-  const street = useStreetProjects({ on: loaded, filters, recent: data?.projects, view, scoped, marked: project });
+  const street = useStreetProjects({ on: loaded, filters, view, scoped, marked: project });
 
   const ashore = useRef(false);
   const onView = useCallback((v: View) => {
@@ -175,10 +175,9 @@ export default function IslandHome() {
       });
     };
     // 全量索引(含還沒定位的案)載好前,先用島上的建案
-    const recent = new Map(data.projects.map((p) => [refKey(p), p.price]));
     const projects = (index ?? data.projects.map((p) => ({ ...p, unit_price: p.price, deal_count: p.deals, geo: true })))
       .filter((p) => has(p.name)).sort((a, b) => (b.deal_count ?? 0) - (a.deal_count ?? 0)).map((p): SearchSuggestion => {
-        const price = recent.get(refKey(p)) ?? p.unit_price;
+        const price = p.unit_price;
         return { kind: "project", key: refKey(p), label: p.name, sub: `${p.district}${price == null ? "" : `・一坪 ${(+price).toFixed(1)} 萬`}${p.geo ? "" : "・未定位"}` };
       });
     return [...areas("district"), ...areas("zone").slice(0, 8), ...projects].slice(0, 14);
@@ -219,7 +218,7 @@ export default function IslandHome() {
         <ProjectList projects={street.list} total={street.total} loading={street.loading} sort={filters.sort} setSort={(sort) => setFilters((f) => ({ ...f, sort }))}
           scopeToView={scoped} setScopeToView={setScoped} onOpen={openProject} onPoint={(p) => map.current?.point(p)} />
         <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">
-          一棟房子是一個建案。牌子白底是買得起，沙色底是超出預算，灰字是近一年沒有成交的舊價格。近一年成交 3 筆以上的，一坪價用近一年的中位數；其他用歷來的中位數。
+          一棟房子是一個建案。牌子白底是買得起，沙色底是超出預算，灰字是近一年沒有成交的舊價格。完工的建案，近兩年轉售有 3 筆以上就用轉售價；其他用近一年的預售，不到 3 筆才用歷來預售的中位數。
           {filters.rooms !== "all" ? "選了房型後，牌子改顯示該房型的總價。" : ""}來源：內政部實價登錄。
         </p>
       </>;

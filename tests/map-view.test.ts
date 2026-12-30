@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  NO_FILTERS, clearFilters, countFilters, filterPoints, readStreetFilters, townHouses, withRecentPrices, writeStreetFilters, type StreetFilters,
+  NO_FILTERS, clearFilters, countFilters, filterPoints, readStreetFilters, townHouses, writeStreetFilters, type StreetFilters,
 } from "../src/lib/map-view";
 import type { PresaleFC } from "../src/lib/map-types";
 
@@ -12,8 +12,7 @@ const points: PresaleFC = {
     type: "Feature",
     geometry: { type: "Point", coordinates: [121.3 + index * 0.001, 25] },
     properties: {
-      kind: "presale",
-      band: "presale",
+      stage: "presale",
       city: "桃園市",
       district: "桃園區",
       price: 50,
@@ -57,12 +56,11 @@ test("street filters round-trip through the url and still read links shared befo
     { ...NO_FILTERS, householdMin: 50, householdMax: 300 });
 });
 
-test("house signs show the same recent price as the islands, and stale projects look muted", () => {
+test("house signs show the main price, and projects without recent deals look muted", () => {
   const base = points.features[0];
   const make = (name: string, extra: object) => ({ ...base, properties: { ...base.properties, name, ...extra } });
-  const fc: PresaleFC = { type: "FeatureCollection", features: [make("甲", { recent_n: 5 }), make("乙", { cancel_count: 3, median_total: 1800 })] };
-  const priced = withRecentPrices(fc, [{ city: "桃園市", district: "桃園區", name: "甲", price: 61.2, deals: 5, at: [0, 0] }])!;
-  const show = (o: Partial<StreetFilters>) => townHouses(priced, { ...NO_FILTERS, ...o }).map((h) => [h.name, h.text, h.tone]);
+  const fc: PresaleFC = { type: "FeatureCollection", features: [make("甲", { recent_n: 5, price: 61.2 }), make("乙", { cancel_count: 3, median_total: 1800 })] };
+  const show = (o: Partial<StreetFilters>) => townHouses(fc, { ...NO_FILTERS, ...o }).map((h) => [h.name, h.text, h.tone]);
   assert.deepEqual(show({}), [["甲", "61.2", "plain"], ["乙", "50", "soft"]]);
   assert.deepEqual(show({ rooms: "2" }), [["甲", "1,500 萬", "plain"], ["乙", "1,800 萬", "soft"]]);
   assert.deepEqual(show({ showCancel: true }), [["甲", "61.2", "plain"], ["乙", "解約 3 筆", "alert"]]);

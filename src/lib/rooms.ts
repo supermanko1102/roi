@@ -6,3 +6,6 @@ export type RoomFilter = "all" | RoomBand;
 export const ROOM_LABEL: Record<RoomFilter, string> = {
   all: "不限格局", "1": "1房", "2": "2房", "3": "3房", "4p": "4房+",
 };
+
+export const roomBand = (rooms: number | null): RoomBand | null =>
+  rooms == null ? null : rooms <= 1 ? "1" : rooms === 2 ? "2" : rooms === 3 ? "3" : "4p";
