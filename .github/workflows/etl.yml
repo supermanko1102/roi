@@ -13,10 +13,6 @@ on:
         description: "額外回填的季別或某一期的發布日(空白分隔,如 110S3 20261211;留空=只跑最新一期)"
         required: false
         default: ""
-      contracts_limit:
-        description: "契約建材這次抓幾案(平常不抓,留空=不抓)"
-        required: false
-        default: ""
       steps:
         description: "只跑指定 ETL 步驟(逗號分隔,如 etl:presale-doors;留空=全跑。非發布日全跑會被 parse 短路擋掉,回填單一步驟用這個)"
         required: false
@@ -113,27 +109,6 @@ jobs:
         env:
           ETL_WORKFLOW: github-actions-${{ github.event_name }}
           ETL_STEPS: ${{ github.event.inputs.steps || '' }}
-
-      # 契約建材設備表:2026-12 起不再每天抓,只有手動指定案數時才跑。
-      # 需 poppler(pdftotext)與 playwright chromium(見 etl/fetch-contract-materials.ts)
-      - name: 安裝 poppler(pdftotext)
-        if: inputs.contracts_limit != ''
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
-
-      - name: 安裝 playwright chromium
-        if: inputs.contracts_limit != ''
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: 抓契約建材設備表(增量)
-        if: inputs.contracts_limit != ''
-        run: pnpm etl:contracts -- --limit "$CONTRACTS_LIMIT"
-        env:
-          CONTRACTS_LIMIT: ${{ inputs.contracts_limit }}
-
-      # 建材分類(規則式,秒級):由 contract_materials 全量重建 contract_material_facts
-      - name: 建材分類(廚具/衛浴/地板等級)
-        if: inputs.contracts_limit != ''
-        run: pnpm etl:materials
 
       # 原本是 Railway 的每日排程。只能讀本機證據、暫存候選,發布仍由程式的安全條件把關;
       # 失敗不影響當天的資料更新

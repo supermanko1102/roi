@@ -6,7 +6,6 @@ import {
 import { headlinePrice, type ProjectMetrics } from "@/lib/metrics-core";
 import BuildingGrid from "./BuildingGrid";
 import DealList, { type ListDeal } from "./DealList";
-import { cn } from "@/lib/utils";
 import { parseStack, unitLabel } from "@/lib/deal-unit";
 import { projectPath } from "@/lib/project-url";
 
@@ -39,13 +38,6 @@ export type PDetail = {
   deals: PDeal[];
   resales: Resale[];
   unit_doors?: UnitDoor[];
-  materials: {
-    sections: { title: string; body: string }[]; pdf_url: string | null;
-    facts: {
-      kitchen_brands: string[]; bath_brands: string[]; floor_materials: string[];
-      kitchen_tier: number | null; bath_tier: number | null; floor_tier: number | null;
-    } | null;
-  } | null;
 };
 
 type Resale = {
@@ -57,79 +49,7 @@ type Resale = {
 };
 
 type UnitDoor = { unit_id: string | null; addr: string | null; n: number };
-type DrawerSection = "overview" | "deals" | "materials";
-
-function FactRow({ label, items }: { label: string; items: string[] }) {
-  if (!items.length) return null;
-  return (
-    <div className="flex items-start gap-2 py-1">
-      <span className="w-14 shrink-0 text-[13px] font-bold text-ink">{label}</span>
-      <span className="min-w-0 text-[13px] leading-relaxed text-ink-soft">{items.join("、")}</span>
-    </div>
-  );
-}
-
-// 建材與設備:契約附件六抽出的分節,預設收合,展開後每節可再展開看細目
-function MaterialsSection({ sections, pdfUrl, facts }: {
-  sections: { title: string; body: string }[]; pdfUrl: string | null;
-  facts: {
-    kitchen_brands: string[]; bath_brands: string[]; floor_materials: string[];
-    kitchen_tier: number | null; bath_tier: number | null; floor_tier: number | null;
-  } | null;
-}) {
-  // 契約摘要只呈現可核對的品牌/材質，不以品牌直接推論設備等級。
-  const [open, setOpen] = useState<number | null>(null);
-  const hasFacts = facts && (
-    facts.kitchen_brands.length > 0 ||
-    facts.bath_brands.length > 0 ||
-    facts.floor_materials.length > 0
-  );
-  return (
-    <section aria-label="建材與設備">
-      <div className="flex items-baseline gap-2.5"><h2 className={sectionTitle}>建材與設備</h2>
-        <span className="num text-[13px] font-bold text-sea">{sections.length} 個契約章節</span>
-      </div>
-      {hasFacts && (
-        <div className="mt-2 bg-foam/60 px-3 py-1.5">
-          <div className="border-b border-line pb-1 text-[12px] font-bold tracking-[0.08em] text-sea">
-            契約設備摘要
-          </div>
-          <FactRow label="衛浴設備" items={facts.bath_brands} />
-          <FactRow label="廚房設備" items={facts.kitchen_brands} />
-          <FactRow label="室內地坪" items={facts.floor_materials} />
-          <div className="border-t border-line pb-1 pt-1.5 text-[12px] leading-normal text-ink-soft">
-            依契約原文自動整理；未載明型號與規格時不作等級判定，實際交付以契約全文為準。
-          </div>
-        </div>
-      )}
-      <div className="mt-2 border-0 border-y border-solid border-line">
-        {sections.map((s, i) => (
-          <div key={i} className="border-t border-line first:border-t-0">
-            <button
-              className="flex min-h-12 w-full items-center justify-between gap-2 border-0 bg-white px-1 py-2 text-left text-[15px] font-bold text-ink hover:bg-[#f3f7f9]"
-              aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>
-              {s.title}
-              <span className={cn("text-ink-soft transition-transform", open === i && "rotate-90")}>›</span>
-            </button>
-            {open === i && (
-              <div className="whitespace-pre-line bg-[#f9fbfc] px-3 py-2.5 text-[13px] leading-relaxed text-ink-soft">
-                {s.body}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="mt-2 text-[12px] leading-normal text-ink-soft">
-        摘自預售定型化契約備查之「建材設備表」。
-        {pdfUrl && (
-          <a href={pdfUrl} target="_blank" rel="noopener noreferrer" className="ml-1 font-bold text-sea underline">
-            看官方契約全文 PDF
-          </a>
-        )}
-      </div>
-    </section>
-  );
-}
+type DrawerSection = "overview" | "deals";
 
 // variant="drawer":島圖旁邊的面板(自己抓資料、分頁收短);variant="page":獨立頁的本體(伺服器已備好 initial、一路攤開)。
 // 兩者是同一個元件,內容與口徑不會分岔。
@@ -205,10 +125,8 @@ export default function ProjectDrawer({ city, district, name, saved, onToggleSav
   if (!detail || !p) return <p role="status" className="py-10 text-center text-[15px] text-ink-soft">成交紀錄載入中…</p>;
   const head = headlinePrice(p.unit_price, detail.metrics);
 
-  const materials = detail.materials && detail.materials.sections.length > 0 ? detail.materials : null;
   const parts: [DrawerSection, string, number | null][] = [
     ["overview", "價格走勢", null], ["deals", "成交", listRows.length],
-    ...(materials ? [["materials", "建材", materials.sections.length] as [DrawerSection, string, number]] : []),
   ];
   const trend = <PriceTimeline wide={page} deals={active} resales={homeResales}
     handover={detail.community?.use_issue_date ?? detail.community?.first_reg ?? null} />;
@@ -264,7 +182,6 @@ export default function ProjectDrawer({ city, district, name, saved, onToggleSav
       )}
     </>
   );
-  const materialBook = materials && <MaterialsSection sections={materials.sections} pdfUrl={materials.pdf_url} facts={materials.facts} />;
   const source = (
     <p className="border-0 border-t border-solid border-line pt-3 text-[13px] leading-normal text-ink-soft">
       單價已扣除車位價與車位坪數；成交總價仍包含車位。資料來源：內政部實價登錄。
@@ -287,7 +204,6 @@ export default function ProjectDrawer({ city, district, name, saved, onToggleSav
         <div className="min-w-0 space-y-11">
           <div id="overview" className="scroll-mt-16 space-y-4">{trend}{asides}</div>
           <div id="deals" className="scroll-mt-16">{dealBook}</div>
-          {materialBook && <div id="materials" className="scroll-mt-16">{materialBook}</div>}
         </div>
         <div className="min-w-0 space-y-9 max-nav:mt-11">
           {basics}
@@ -329,7 +245,6 @@ export default function ProjectDrawer({ city, district, name, saved, onToggleSav
       <div role="tabpanel" id={`project-panel-${section}`} aria-labelledby={`project-tab-${section}`} className="space-y-7">
         {section === "overview" && <>{trend}{basics}{confidence}</>}
         {section === "deals" && dealBook}
-        {section === "materials" && materialBook}
         {source}
       </div>
     </div>

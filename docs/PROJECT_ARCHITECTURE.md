@@ -28,7 +28,7 @@
 - 預售建案成交行情。
 - 中古／成屋棟級成交行情。
 - 行政區、生活圈、交通節點與建案搜尋。
-- 預售建案詳情、棟別／戶別成交、解約與契約建材資料。
+- 預售建案詳情、棟別／戶別成交與解約。
 
 租約不在產品範圍內：使用者自行核對後認為租賃實登失真，2026-12 起網站移除租屋模式、社區租約與租金回報，
 API 也不回傳推估租金與投報率；主 ETL 同時停止下載、解析與統計租約。
@@ -65,7 +65,7 @@ API 也不回傳推估租金與投報率；主 ETL 同時停止下載、解析�
 - 內政部實價登錄 CSV
 - NLSC 國土測繪中心定位 API
 - GeoJSON 行政區／生活圈資料
-- Playwright + Poppler（契約 PDF）
+- Playwright + Poppler（契約 PDF，2026-12 起停用）
 
 ### 地址修復 Agent
 
@@ -205,7 +205,7 @@ NLSC 只是「候選地址驗證與定位服務」，它不知道哪個地址屬
 - 使用執照：`use_permits`。雙北走整批開放資料（`etl/import-use-permits.ts`）；
   桃園無整批資料源，由 `etl/match-permit-doors.ts` 按備查案建照號碼逐案查
   桃園建管 BUILDLIC API 補入（import-use-permits 對桃園 no-op，不會清掉這些列）。
-- 預售契約 PDF／建材設備：`contract_materials`
+- 預售契約 PDF／建材設備：`contract_materials`（2026-12 起網站不再顯示，也不再更新）
 - 樂居資料只作輔助歸戶／生活圈，不是地址 Agent 自動發布證據
 
 ## 7. 主 ETL
@@ -580,7 +580,7 @@ open → researching → staged → published
 | 表 | 用途 |
 |---|---|
 | `use_permits` | 使用執照與完工日 |
-| `contract_materials` | 契約建材設備與 PDF |
+| `contract_materials` | 契約建材設備與 PDF；停用，只留舊資料 |
 | `etl_runs` | ETL 狀態、metrics、錯誤 |
 
 ### 12.5 Agent staging
@@ -613,7 +613,7 @@ open → researching → staged → published
 |---|---|
 | `GET /api/points` | 有座標的建案 GeoJSON 點位，`?rooms=` 換成該房型的價格 |
 | `GET /api/project-index` | 全量建案搜尋索引，包含無座標建案 |
-| `GET /api/project-detail` | 建案、成交、社區、轉售與建材詳情 |
+| `GET /api/project-detail` | 建案、成交、社區、轉售詳情 |
 | `GET /api/islands` | 島圖資料：近一年有成交的建案、各生活圈／行政區的一坪中位價與筆數 |
 | `GET /api/districts` | 行政區 GeoJSON 與預算統計 |
 | `GET /api/zones` | 生活圈／重劃區 |
@@ -705,7 +705,7 @@ repository variable `SITE_URL` 是網站的正式網址，換網域時改它再�
 `0 20 * * *`（UTC），台灣時間每天 04:00。流程：
 
 1. `etl/db-snapshot.sh restore`：從 R2 還原資料庫，再跑 migration。
-2. `pnpm etl:all`。契約建材 2026-12 起不再每天抓，手動指定 `contracts_limit` 才跑。
+2. `pnpm etl:all`。
 3. 地址補正 Agent `cycle --apply`；失敗不影響當天更新。
 4. `etl/db-snapshot.sh save`：備份回 R2。前面失敗也會備份，geocode 進度才不會白跑。
 5. `pnpm data:export` → `pnpm data:publish`：算好網站資料，只上傳有變的檔。
@@ -718,7 +718,6 @@ repository variable `SITE_URL` 是網站的正式網址，換網域時改它再�
 | input | 用途 |
 |---|---|
 | `seasons` | 回填季別或某一期的發布日（空白分隔，如 `110S3 20261211`；留空＝只跑最新一期）。單期檔內政部約保留三個月 |
-| `contracts_limit` | 契約建材這次抓幾案（留空＝不抓）|
 | `steps` | 只跑指定的 ETL 步驟 |
 
 歷史回填首輪會對 NLSC geocode 大量新門牌，可能跑數小時；進度存 `geocode_cache`，
