@@ -6,6 +6,13 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  // 正式網址。舊的 workers.dev 與 www 都保留,由 src/worker.ts 轉到這裡;換網域時連同 GitHub 的 SITE_URL 一起改
+  "routes": [
+    { "pattern": "priceisland.com", "custom_domain": true },
+    { "pattern": "www.priceisland.com", "custom_domain": true }
+  ],
+  "workers_dev": true,
+  "vars": { "SITE_HOST": "priceisland.com" },
   "r2_buckets": [{ "binding": "SITE_DATA", "bucket_name": "houseland-data" }],
   // 同一份回應先由最近的機房直接送,不必每次執行程式。代價:靜態檔也計入每日請求數(免費方案一天 10 萬次)
   "cache": { "enabled": true },

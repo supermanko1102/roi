@@ -13,6 +13,7 @@ import { GET as projectIndex } from "./app/api/project-index/route";
 import { GET as railLines } from "./app/api/rail-lines/route";
 import { GET as stations } from "./app/api/stations/route";
 import { GET as zones } from "./app/api/zones/route";
+import { movedTo } from "./lib/project-url";
 import { useBucket, type Bucket } from "./lib/site-data";
 
 const API: Record<string, (req: Request) => Promise<Response>> = {
@@ -23,9 +24,11 @@ const API: Record<string, (req: Request) => Promise<Response>> = {
 const PAGE_CACHE = "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400";
 
 const worker = {
-  async fetch(req: Request, env: { SITE_DATA: Bucket }, ctx: unknown): Promise<Response> {
+  async fetch(req: Request, env: { SITE_DATA: Bucket; SITE_HOST: string }, ctx: unknown): Promise<Response> {
     const { pathname } = new URL(req.url), api = req.method === "GET" ? API[pathname] : undefined;
     if (api) { useBucket(env.SITE_DATA); return api(req); }
+    const moved = movedTo(req.url, env.SITE_HOST);
+    if (moved) return Response.redirect(moved, 301);
     const res: Response = await next.fetch(req, env, ctx);
     if (req.method !== "GET" || res.status !== 200 || !(pathname.startsWith("/project/") || pathname === "/sitemap.xml")) return res;
     const headers = new Headers(res.headers);

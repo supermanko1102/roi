@@ -17,6 +17,13 @@ export function projectMapPath(city: string, district: string, name: string, lng
   return `/?${q.toString()}`;
 }
 
+/** 從舊網址(workers.dev)或 www 進來時,該轉去的新網址;不必轉就回 null。API 不轉:還開著舊頁面的人才不會讀不到資料 */
+export function movedTo(requested: string, host: string): string | null {
+  const url = new URL(requested);
+  if (!(url.hostname.endsWith(".workers.dev") || url.hostname === `www.${host}`) || url.pathname.startsWith("/api/")) return null;
+  return `https://${host}${url.pathname}${url.search}`;
+}
+
 /** 對外的絕對網址基底(canonical / sitemap 用) */
 export function siteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");

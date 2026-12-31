@@ -1,4 +1,4 @@
-# 房島 Houseland：專案架構與 Agent 交接手冊
+# 房島 Price Island：專案架構與 Agent 交接手冊
 
 > 本文件是給未來 Codex、工程師與維運者的「現況導覽」。  
 > 最後核對日期：2026-07-24（Asia/Taipei）。
@@ -23,7 +23,7 @@
 
 ## 2. 系統目的
 
-房島 Houseland 是全台灣預售屋房價實價登錄網站（21 縣市；連江縣沒有預售成交，不收），目前主要呈現：
+房島 Price Island（https://priceisland.com）是全台灣預售屋房價實價登錄網站（21 縣市；連江縣沒有預售成交，不收），目前主要呈現：
 
 - 預售建案成交行情。
 - 中古／成屋棟級成交行情。
@@ -722,7 +722,8 @@ open → researching → staged → published
 
 GitHub 需要的 secrets：`CLOUDFLARE_API_TOKEN`（權限：Workers Scripts 編輯、Workers R2 Storage 編輯）、
 `CLOUDFLARE_ACCOUNT_ID`；`GOOGLE_API_KEY` 給地址補正 Agent，沒設就跳過那一步。
-repository variable `SITE_URL` 是網站的正式網址，換網域時改它再重新部署。
+repository variable `SITE_URL` 是網站的正式網址。換網域時連同 `wrangler.jsonc` 的 `routes`、`SITE_HOST` 一起改，再重新部署。
+英文名 2026-12-31 由 Houseland 改為 Price Island；Worker、R2、資料庫沿用 `houseland` 這個內部名稱，不要改。
 
 ### 14.1 GitHub Actions 每日更新
 

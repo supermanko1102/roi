@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
-export const SITE_NAME = "房島 Houseland";
+const EN = "Price Island";
+export const SITE_NAME = `房島 ${EN}`;
 
 /** 品牌字樣:一律連回島圖首頁 */
 export function Brand({ className }: { className?: string }) {
@@ -12,7 +13,7 @@ export function Brand({ className }: { className?: string }) {
       <img src="/brand/houseland.svg" width={36} height={36} alt="" className="size-9 flex-none max-mob:size-8" />
       <span className="flex items-baseline gap-1.5 leading-none">
         <b className="font-display text-[21px] font-black max-mob:text-[19px]">房島</b>
-        <span className="text-[13px] font-bold text-white/80 max-mob:text-[12px]">Houseland</span>
+        <span className="text-[13px] font-bold text-white/80 max-mob:text-[12px]">{EN}</span>
       </span>
     </Link>
   );

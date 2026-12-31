@@ -36,7 +36,7 @@ const fromParams = async (params: Params) => {
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const found = await fromParams(params);
-  if (!found) return { title: "找不到這個建案｜房島 Houseland" };
+  if (!found) return { title: `找不到這個建案｜${SITE_NAME}` };
   const { city, district, name, detail } = found;
   const p = detail.project, now = detail.headline;
   const place = placeName(city, district);
@@ -47,7 +47,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     `實價登錄 ${p.deal_count ?? 0} 筆成交`,
     (p.cancel_count ?? 0) > 0 ? `解約 ${p.cancel_count} 筆` : null,
   ].filter(Boolean).join("、");
-  const title = `${name}｜${place}${detail.stage.completed ? "" : "預售屋"}實價登錄${price ? `・${price}` : ""}｜房島 Houseland`;
+  const title = `${name}｜${place}${detail.stage.completed ? "" : "預售屋"}實價登錄${price ? `・${price}` : ""}｜${SITE_NAME}`;
   const description = `${place}「${name}」:${facts}。逐筆成交、棟別戶別與解約紀錄,資料來源為內政部實價登錄。`;
   const url = `${siteUrl()}${projectPath(city, district, name)}`;
   return {

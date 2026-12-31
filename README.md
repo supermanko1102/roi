@@ -1,4 +1,4 @@
-# 房島 Houseland
+# 房島 Price Island
 
 全台灣預售屋成交行情。開場每個縣市是一座 3D 島，放大換成那一帶的行政區與生活圈，地形越高一坪越貴，綠色長到你的預算為止；放大可以看到島上的每個建案。
 放大島圖就會看到街道與每個建案，另有建案頁。只做房價實價登錄，不含租約。Next.js 16 + three.js + MapLibre，跑在 Cloudflare Workers；資料每天由 GitHub Actions 更新到 R2。
