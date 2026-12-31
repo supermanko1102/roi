@@ -3,12 +3,15 @@
  * 層級(zoom)跟一般網路地圖同一把尺:13 約看得到一個行政區,16 看得到巷子。換算在 island-geo 的 zoomOf。
  */
 
-/** 島面從草地換成街道的過程:開始浮現 → 完全換好 */
-export const STREET_FADE: [number, number] = [13, 14];
-/** 過了這裡就算「看街道」:清單列出畫面內的建案,條件列多出篩選 */
-export const STREET_ZOOM = 13.6;
-/** 島從高台壓平成地面的過程:街道要看得清楚,崖壁就不能擋路 */
-export const FLATTEN: [number, number] = [14.2, 15.6];
+/** 過了這裡就是「看街道」:島與島之間的水退掉、島沉平,整片接回真正的陸地;清單列出畫面內的建案,條件列多出篩選。
+ *  不是島就是街道,沒有中間狀態:兩套疊在一起時,真的河會流進假的海裡,看不懂 */
+export const STREET_ZOOM = 13.2;
+/** 從街道退回島,要比 STREET_ZOOM 再遠這麼多:在交界上來回時才不會一直漲潮退潮 */
+export const STREET_SLACK = 0.15;
+/** 看街道時鏡頭慢慢抬到正上方的過程:路名才不會被壓扁 */
+export const OVERHEAD: [number, number] = [14, 16.5];
+/** 街道上還看得到鄰近各區名字的最近距離;再近就只剩腳下這一區 */
+export const AREA_SIGN_ZOOM = 15.6;
 /** 最近能放到多近 */
 export const MAX_ZOOM = 18;
 /** 導航到單一建案的落點 */

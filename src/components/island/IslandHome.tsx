@@ -10,7 +10,7 @@ import { CITIES, MAPS, TAIWAN, cityByName, cityDisplay, isMapKey, placeName, typ
 import { INITIAL_STATE, readIslandState, writeIslandState, type IslandState, type IslandsPayload, type Place } from "@/lib/island-core";
 import { toXY, type IslandGeo, type XY } from "@/lib/island-geo";
 import { buildBlocks, farBlocks, refKey, type Block, type ProjectRef, type SceneInput, type View } from "@/lib/island-blocks";
-import { PROJECT_ZOOM, STREET_FADE, STREET_ZOOM } from "@/lib/map-const";
+import { PROJECT_ZOOM, STREET_ZOOM } from "@/lib/map-const";
 import type { ProjectIndexEntry, SearchSuggestion } from "@/lib/map-types";
 import { NO_FILTERS, countFilters, readStreetFilters, writeStreetFilters, type StreetFilters } from "@/lib/map-view";
 import { AreaPanel, PANEL_WIDTH, Panel, PlacesPanel, SHEET_RATIO, wan } from "./HomePanels";
@@ -210,7 +210,7 @@ export default function IslandHome() {
   useEffect(() => () => window.clearTimeout(dwell.current), []);
   function backToSea() {
     setProject(null); setPanel(null);
-    if (picked || near) { patch({ area: null }); map.current?.leave(); }
+    if (picked || near) { patch({ area: null }); setView((v) => v && { ...v, streets: false }); map.current?.leave(); }   // 一按就離開街道,不等鏡頭停下來
     else { map.current?.overview(true); setRegion(TAIWAN); }
   }
   function goArea(key: string) {
@@ -354,7 +354,7 @@ export default function IslandHome() {
         <Panel title={picked ? picked.name : "這附近的建案"} onClose={closePanel} sub={picked ? `${cityDisplay(picked.city)}${picked.district !== picked.name ? picked.district : ""}` : undefined}>
           {picked
             ? <AreaPanel block={picked} onOpen={openProject}
-                onPoint={(p) => map.current?.point(p)} onStreets={() => map.current?.approach([picked.cx, picked.cy], STREET_FADE[1] + 0.4)}>
+                onPoint={(p) => map.current?.point(p)} onStreets={() => map.current?.approach([picked.cx, picked.cy], STREET_ZOOM + 1.2)}>
                 {near && projectList}
               </AreaPanel>
             : projectList}

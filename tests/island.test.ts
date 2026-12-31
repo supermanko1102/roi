@@ -9,7 +9,8 @@ import { buildBlocks, farBlocks, targetHeight, type Camera } from "../src/lib/is
 import { Flight } from "../src/lib/island-flight";
 import { terrace, tiersFor } from "../src/lib/island-terrain";
 import * as THREE from "three";
-import { covers, groundMatrix, plan, type Shot } from "../src/lib/street-ground";
+import { covers, groundMatrix, plan, touches, type Shot } from "../src/lib/street-ground";
+import { AREA_SIGN_ZOOM, MAX_ZOOM, OVERHEAD, PROJECT_ZOOM, STREET_SLACK, STREET_ZOOM } from "../src/lib/map-const";
 import { streetStyle } from "../src/lib/street-style";
 import { carveIslands, signedArea, simplifyRing, toLngLat, toXY, unitAt, zoomOf, type IslandGeo, type XY } from "../src/lib/island-geo";
 
@@ -114,6 +115,19 @@ test("streets are redrawn only when the view leaves the picture or changes scale
   // 超大螢幕:畫布有上限,而且畫完就算數,不會一直重畫
   const huge = { ...want, w: 5000, h: 2600 };
   assert.ok(plan(huge).w <= 3072 && covers(plan(huge), huge, true));
+});
+
+test("streets are swapped in place when zooming into the same spot, and faded in elsewhere", () => {
+  const old: Shot = { x: 0, y: 0, unit: 1, turn: 0, w: 1000, h: 800 };
+  assert.ok(touches(old, { ...old, unit: 0.1 }), "zooming in keeps the blurry one until the sharp one is ready");
+  assert.ok(!touches(old, { ...old, unit: 10 }), "zooming far out starts over");
+  assert.ok(!touches(old, { ...old, x: 5000 }), "somewhere else starts over");
+});
+
+test("the way back to the islands is a little further out than the way in, and names outlast the switch", () => {
+  assert.ok(STREET_SLACK > 0 && STREET_SLACK < 0.5);
+  assert.ok(STREET_ZOOM < OVERHEAD[0] && STREET_ZOOM < AREA_SIGN_ZOOM && AREA_SIGN_ZOOM < MAX_ZOOM);
+  assert.ok(STREET_ZOOM + 0.2 < PROJECT_ZOOM, "flying to a project always lands on the streets");
 });
 
 test("street style keeps the tile source, puts rails under road names and drops foreign-language labels", () => {

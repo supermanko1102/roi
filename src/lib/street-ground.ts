@@ -40,8 +40,9 @@ export function covers(have: Shot, want: Shot, settled: boolean): boolean {
     && Math.abs(-dx * s + dy * c) + (want.h * want.unit) / 2 <= (have.h * have.unit) / 2 + 1e-6;
 }
 
-/** 兩張是不是同一帶、差不多遠近:是的話直接換上,不是就重新淡入 */
-const touches = (a: Shot, b: Shot) => Math.abs(Math.log(a.unit / b.unit)) < 1.4
+/** 從 a 換到 b,是不是同一帶、差不多遠近:是的話直接換上,不是就重新淡入。
+ *  往裡放大可以差多一點:舊的那張只是比較糊,總比先變成空地好 */
+export const touches = (a: Shot, b: Shot) => Math.log(a.unit / b.unit) < 2.8 && Math.log(a.unit / b.unit) > -1.4
   && Math.abs(a.x - b.x) < (a.w * a.unit + b.w * b.unit) / 2 && Math.abs(a.y - b.y) < (a.h * a.unit + b.h * b.unit) / 2;
 
 export class StreetGround {
@@ -92,7 +93,8 @@ export class StreetGround {
       if (this.gone) return;
       const box = document.createElement("div");
       box.setAttribute("aria-hidden", "true"); box.inert = true;
-      box.style.cssText = "position:fixed;left:-10000px;top:0;width:256px;height:256px;pointer-events:none";
+      // 「減少動態效果」時 globals.css 會給每個元素一段極短的過場,改完尺寸馬上量會量到舊的,街道就一直是糊的
+      box.style.cssText = "position:fixed;left:-10000px;top:0;width:256px;height:256px;pointer-events:none;transition:none!important";
       document.body.append(box);
       this.box = box;
       const map = new Streets({

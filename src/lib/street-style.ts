@@ -7,7 +7,8 @@ import { LINE_COLOR } from "@/lib/map-colors";
 export const BASE_STYLE = "https://tiles.openfreemap.org/styles/positron";
 
 // 底色就是島面的草地:放大時只是路和房子浮出來,不會換成另一張地圖
-const LAND = "#c3d99a", BUILT = "#cfdcae", GREEN = "#9fca78", WATER = "#1b7ba6", ROAD = "#ffffff", ROAD_EDGE = "#a3b880";
+export const LAND = "#c3d99a";
+const BUILT = "#cfdcae", GREEN = "#9fca78", WATER = "#1b7ba6", ROAD = "#ffffff", ROAD_EDGE = "#a3b880";
 const FILL: Record<string, string> = {
   park: GREEN, landcover_wood: GREEN, water: WATER, landuse_residential: BUILT, building: "#ebe3c9", "aeroway-area": "#e6ead2", road_area_pier: LAND,
 };

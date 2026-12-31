@@ -7,12 +7,13 @@ import {
   RISE, onLand, refKey, targetHeight, type Block, type Camera, type Hit, type ProjectRef, type SceneInput, type Stop, type TownHouse, type View,
 } from "@/lib/island-blocks";
 import { TIER, terrace, type Terrain } from "@/lib/island-terrain";
-import { FLATTEN, MAX_ZOOM, STREET_FADE, STREET_ZOOM } from "@/lib/map-const";
+import { AREA_SIGN_ZOOM, MAX_ZOOM, OVERHEAD, STREET_SLACK, STREET_ZOOM } from "@/lib/map-const";
 import { StreetGround, type Shot, type StreetStatus } from "@/lib/street-ground";
+import { LAND } from "@/lib/street-style";
 
 // 島圖的 3D 世界(three.js,不碰 React)。全部由資料生成,沒有外部模型檔。
 // 座標:1 單位=10 公尺,x 向東、z 向南、y 向上。
-// 遠看是一座座島;放大後同一個場景的地面換成街道(street-ground),島壓平,建案站到真正的位置。
+// 遠看是一座座島;走近到 STREET_ZOOM 就退潮:島與島之間的水退掉、島沉平,整片接成鋪著街道(street-ground)的陸地,建案站到真正的位置。
 // 地形=價格:每座島是一層層往上的梯田(island-terrain),一階=一坪貴 20 萬;顏色跟真的山一樣,由低到高是草地、沙地、岩石、雪。
 // 房子只表示「這裡有一個建案」,每棟長得一模一樣。
 // 每座島的高度與單價放在一張小貼圖(uData),shader 依島的編號查表;登島、換圖時的升降變色不必重建幾何。
@@ -37,6 +38,7 @@ const SAND: RGB = [214, 200, 158];
 const FLAT = 5;
 
 const linear = (c: number) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+const hex = (c: string): RGB => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as RGB;
 const vec3 = (c: readonly number[]) => `vec3(${c.map((v) => linear(v).toFixed(4)).join(", ")})`;
 /** 色階寫成 GLSL 的一串 mix */
 const ramp = (stops: Tint[], v: string) => stops.slice(1).reduce((out, [at, ...rgb], i) =>
@@ -61,7 +63,7 @@ float fbm(vec2 p){ return vnoise(p)*0.55 + vnoise(p*2.1+7.3)*0.3 + vnoise(p*4.3+
 const GRASSY = /* glsl */`float grassy(float e){ return (1.0 - smoothstep(${GRASS[0].toFixed(1)}, ${GRASS[1].toFixed(1)}, e)) * step(0.5, e); }`;
 /** uData:每座島一格 (高度, 退到後面多少, 一坪單價·0=沒有行情, 是否被指著) */
 const TABLE = /* glsl */`
-uniform highp sampler2D uData; uniform float uExag; uniform float uUnit; uniform float uStreet; uniform float uLift; uniform float uHouse; uniform float uClose;
+uniform highp sampler2D uData; uniform float uExag; uniform float uUnit; uniform float uStreet; uniform float uHouse; uniform float uClose;
 vec4 isle(float id){ return texelFetch(uData, ivec2(int(id + 0.5), 0), 0); }
 /** 第 tier 階的高度;看街道時各階一起降成平地,路才不會斷 */
 float climb(vec4 st, float tier){ return tier < 0.5 ? 0.0 : mix(min(tier * ${(TIER * RISE).toFixed(3)}, st.x), min(st.x, ${FLAT.toFixed(1)}), uStreet); }
@@ -73,12 +75,15 @@ ${GRASSY}
 const HAZE = /* glsl */`
 vec3 haze(vec3 c, float m){ return mix(c, mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), vec3(0.03, 0.15, 0.24), 0.5), m * 0.72); }
 `;
-/** 地面上某一點的街道顏色;a=要蓋多少(貼圖範圍外、街道還沒載好都是 0) */
+/** street:地面上某一點的街道顏色,a=要蓋多少(貼圖範圍外、街道還沒載好都是 0)。
+ *  paved:鋪好街道的陸地。島上和退了潮的地方用同一個顏色,接起來才看不出縫;街道還沒來就是一片草地 */
 const STREETS = /* glsl */`
-uniform sampler2D uMap; uniform mat3 uMapAt; uniform float uMapOn; uniform float uStreet; uniform float uLift;
+uniform sampler2D uMap; uniform mat3 uMapAt; uniform float uMapOn; uniform float uStreet;
+const vec3 STREET_TINT = vec3(0.60, 0.59, 0.56);
+vec3 paved(vec4 road){ return mix(${vec3(hex(LAND))}, road.rgb, road.a) * STREET_TINT; }
 vec4 street(vec2 ground){ vec2 q = (uMapAt * vec3(ground.x, -ground.y, 1.0)).xy;
   vec2 e = smoothstep(vec2(0.0), vec2(0.1), q) * smoothstep(vec2(0.0), vec2(0.1), 1.0 - q);   // 邊緣淡出;貼圖比畫面大一圈,停下來時看不到
-  return vec4(texture2D(uMap, q).rgb, e.x * e.y * uMapOn * uStreet); }
+  return vec4(texture2D(uMap, q).rgb, e.x * e.y * uMapOn); }
 `;
 
 type Uniforms = Record<string, THREE.IUniform>;
@@ -216,6 +221,10 @@ const FAR_MIST = 0.32, ASIDE_MIST = 0.8;
 const SHORE_REACH = 130;
 /** 手放開後地圖滑行多久(ms) */
 const DRIFT_MS = 320;
+/** 退潮、漲潮要多久(ms) */
+const TIDE_MS = 720;
+/** 往外退時,離看街道的界線還有這麼多級就開始漲潮 */
+const EARLY_FLOOD = 0.8;
 /** 換圖時舊畫面多久淡完(ms) */
 const GHOST_MS = 260;
 /** 牌子原位擠不下時依序試的位置:[左右幾個牌寬, 上下幾個牌高] */
@@ -256,7 +265,7 @@ export class IslandWorld {
   private u = {
     uData: { value: null as THREE.Texture | null }, uExag: { value: 6 }, uUnit: { value: 6 }, uTime: { value: 0 },
     uHouse: { value: 20 }, uClose: { value: 0 }, uGrove: { value: 0 }, uTrees: { value: 0 }, uMarked: { value: -1 }, uLit: { value: -1 }, uBed: { value: null as THREE.Texture | null }, uBedAt: { value: new THREE.Vector4(0, 0, 1, 1) },
-    uStreet: { value: 0 }, uLift: { value: 1 },
+    uStreet: { value: 0 },       // 退潮的程度:0=島和海 1=整片陸地、鋪著街道
     uMap: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) as THREE.Texture }, uMapAt: { value: new THREE.Matrix3() }, uMapOn: { value: 0 },
   };
   /** 材質只做一次,每張圖共用:換圖時丟掉重做的話,著色器要重新編譯,畫面會凍住 */
@@ -290,6 +299,8 @@ export class IslandWorld {
   private landed: Block | null = null;
   private ashore = 0;            // 登島的程度,0=在海上 1=完全登上
   private rise = 0;              // 地形要拉高幾倍
+  private inland = false;        // 在看街道:島與島之間的水退掉了
+  private tide = -1;             // 退潮走到哪裡,0=漲滿 1=退光;-1=剛開場,直接到位
   private refit = false;
   private fitted = false;        // 鏡頭還停在「整座島剛好入鏡」,使用者沒動過
   private start: { lng: number; lat: number; zoom: number } | null = null;
@@ -530,19 +541,22 @@ export class IslandWorld {
           vec3 bed = texture2D(uBed, uvB).rgb * step(0.002, min(min(uvB.x, 1.0-uvB.x), min(uvB.y, 1.0-uvB.y)));   // 先取樣再遮,邊界才不會多一條線
           vec2 wp = vW.xz / (uUnit * 26.0);
           vec4 road = street(vW.xz);
-          vec2 sl = slope(wp, uTime) * (1.0 - road.a * 0.8);
+          // 退潮:島與島之間的水只是為了把每一區分開,走近了就從岸邊往外退掉,露出真正的陸地。陸地以外才是真的水,照街道圖畫
+          float solid = smoothstep(0.2, 0.45, bed.b), ebb = uStreet * 1.25 - (1.0 - bed.r) * 0.95 + (fbm(vW.xz / (uUnit * 46.0)) - 0.5) * 0.3 * uStreet;
+          float dry = solid * smoothstep(0.0, 0.2, ebb), real = road.a * max((1.0 - solid) * uStreet, smoothstep(0.6, 1.0, uStreet));
+          vec2 sl = slope(wp, uTime) * (1.0 - max(dry, real * 0.8));
           vec3 deepC = vec3(0.004, 0.066, 0.145), midC = vec3(0.010, 0.165, 0.285), shoalC = vec3(0.045, 0.40, 0.48);
           float shoal = clamp(bed.r + (fbm(vW.xz/ (uUnit*40.0))-0.5)*0.12*step(0.02, bed.r), 0.0, 1.0);
           vec3 seaC = mix(deepC, midC, smoothstep(0.0, 0.35, shoal));
           seaC = mix(seaC, shoalC, smoothstep(0.45, 1.0, shoal));
-          seaC += (vec3(0.10, 0.20, 0.22) * bed.g * 0.55 + vec3(0.5) * bed.b * 0.28) * smoothstep(0.7, 3.2, uUnit);
+          seaC += (vec3(0.10, 0.20, 0.22) * bed.g * 0.55 + vec3(0.5) * max(0.0, bed.b - 0.502) * 2.0 * 0.28) * smoothstep(0.7, 3.2, uUnit);
           seaC *= 0.93 + 0.16 * clamp(sl.x + sl.y + 0.5, 0.0, 1.0);
-          // 島與島之間:退成一層淺水,底下的街道照樣看得到、接得起來;走到街上時幾乎退乾,只留一點水色分得出在島外
-          seaC = mix(seaC, road.rgb * mix(vec3(0.50, 0.56, 0.55), vec3(0.30, 0.47, 0.52), uLift), road.a * mix(0.95, 0.86, uLift));
-          diffuseColor.rgb = seaC;`,
-        normal: `normal = normalize((viewMatrix * vec4(normalize(vec3(sl.x*0.34, 1.0, sl.y*0.34)), 0.0)).xyz);`,
+          seaC = mix(seaC, road.rgb * STREET_TINT, real);
+          vec3 shoreC = mix(vec3(0.42, 0.36, 0.20), paved(road), smoothstep(0.2, 0.55, ebb));   // 剛露出來的是濕沙
+          diffuseColor.rgb = mix(seaC, shoreC, dry);`,
+        normal: `roughnessFactor = mix(roughnessFactor, 0.92, max(dry, real)); normal = normalize((viewMatrix * vec4(normalize(vec3(sl.x*0.34, 1.0, sl.y*0.34)), 0.0)).xyz);`,
         emissive: `float fres = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);
-          totalEmissiveRadiance += vec3(0.22, 0.42, 0.55) * fres * 0.5;`,
+          totalEmissiveRadiance += vec3(0.22, 0.42, 0.55) * fres * 0.5 * (1.0 - max(dry, real));`,
       });
     const mesh = new THREE.Mesh(g, m);
     mesh.receiveShadow = true; mesh.frustumCulled = false;
@@ -557,11 +571,14 @@ export class IslandWorld {
     };
     g.globalCompositeOperation = "source-over"; g.fillStyle = "#000"; g.fillRect(0, 0, c.width, c.height);
     g.lineJoin = g.lineCap = "round"; g.globalCompositeOperation = "lighter";
-    // R:離岸越近越淺(層層疊出漸層);G:區界;B:軌道
+    // R:離岸越近越淺(層層疊出漸層);G:區界;B:真正的陸地(128),上面再加軌道
     path(s.geo.land);
     for (const w of [190, 130, 80, 40]) { g.strokeStyle = "rgb(16,0,0)"; g.lineWidth = w * k; g.stroke(); }
     g.fillStyle = "rgb(84,0,0)"; g.fill();
     g.strokeStyle = "rgb(0,150,0)"; g.lineWidth = Math.max(1.4, 9 * k); g.stroke();
+    // 各區的界線分開簡化過,中間會有細縫,所以連邊一起塗
+    g.globalCompositeOperation = "lighten"; g.fillStyle = g.strokeStyle = "rgb(0,0,128)"; g.lineWidth = Math.max(1.4, 24 * k); g.fill(); g.stroke();
+    g.globalCompositeOperation = "lighter";
     yield;
     path(s.blocks.flatMap((b) => b.rings));
     for (const w of [120, 84, 54, 30, 14]) { g.strokeStyle = "rgb(24,0,0)"; g.lineWidth = w * k; g.stroke(); }
@@ -593,7 +610,7 @@ export class IslandWorld {
     this.put(s, "land", mesh.geometry(), {
       head: `attribute vec4 aLand; attribute float aTier; varying vec4 vLand; varying vec3 vW; varying vec4 vStat;`,
       body: `vec4 st = isle(aLand.x);
-        transformed.y = mix(climb(st, aTier - 1.0), climb(st, aTier), aLand.y) * uExag + aLand.z * uLift;
+        transformed.y = mix(climb(st, aTier - 1.0), climb(st, aTier), aLand.y) * uExag + aLand.z * (1.0 - uStreet);
         vLand = vec4(aTier, aLand.y, worth(st, aTier), aLand.w); vW = transformed; vStat = st;`,
     }, {
       head: `varying vec4 vLand; varying vec3 vW; varying vec4 vStat;
@@ -618,12 +635,9 @@ export class IslandWorld {
           col = rock;
         }
         col = haze(col, vStat.y) + vStat.w * vec3(0.10, 0.08, 0.02);
-        vec4 road = street(vW.xz);
-        // 併平的梯田坡面跟平台蓋同一層街道,才看不出原本的階線
-        col = mix(col, road.rgb * vec3(0.60, 0.59, 0.56), road.a * (vLand.w > 0.5 || vLand.x > 1.5 ? 1.0 : 1.0 - uLift));
-        diffuseColor.rgb = col;`,
-      // 壓平之後連崖壁的稜角也抹掉,街道上才不會有一條條摺痕
-      normal: `normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), (1.0 - uLift) * uStreet));`,
+        diffuseColor.rgb = mix(col, paved(street(vW.xz)), uStreet);`,
+      // 沉平之後連崖壁的稜角也抹掉,街道上才不會有一條條摺痕
+      normal: `normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), uStreet));`,
     });
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(foam.pos, 3));
@@ -632,13 +646,13 @@ export class IslandWorld {
     if (!this.kit.has("foam")) this.kit.set("foam", { main: new THREE.ShaderMaterial({
       uniforms: this.u, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       vertexShader: `${TABLE} attribute vec4 aFoam; varying vec3 vF; varying float vE;
-        void main(){ float w = clamp(uUnit * 9.0, 5.0 * uLift, 46.0); vec3 p = position + vec3(aFoam.x, 0.0, aFoam.y) * aFoam.z * w;
+        void main(){ float w = clamp(uUnit * 9.0, 5.0, 46.0); vec3 p = position + vec3(aFoam.x, 0.0, aFoam.y) * aFoam.z * w;
           vF = p; vE = aFoam.z; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
-      fragmentShader: `uniform float uTime; uniform float uUnit; varying vec3 vF; varying float vE; ${NOISE}
+      fragmentShader: `uniform float uTime; uniform float uUnit; uniform float uStreet; varying vec3 vF; varying float vE; ${NOISE}
         void main(){ float n = fbm(vF.xz / (uUnit * 11.0) + uTime * 0.05), w = vE + (n - 0.5) * 0.34;
           float edge = smoothstep(0.30, 0.05, w);
           float swell = smoothstep(0.16, 0.0, abs(fract(w * 1.7 - uTime * 0.16) - 0.5) - 0.02) * smoothstep(1.0, 0.25, w) * 0.55;
-          float a = clamp(edge * 0.95 + swell * step(0.42, n + 0.15), 0.0, 1.0) * smoothstep(1.0, 0.8, vE);
+          float a = clamp(edge * 0.95 + swell * step(0.42, n + 0.15), 0.0, 1.0) * smoothstep(1.0, 0.8, vE) * (1.0 - smoothstep(0.0, 0.35, uStreet));
           gl_FragColor = vec4(vec3(0.93, 0.98, 1.0), a); }`,
     }) });
     const waves = new THREE.Mesh(g, this.kit.get("foam")!.main);
@@ -748,7 +762,7 @@ export class IslandWorld {
       float wide = mix(uUnit * uHouse * uClose * aPlot.w * (1.0 - st.y * 0.6), max(${f(LOT)}, uUnit * ${f(LOT_PX)}) * aTier.y, uStreet);
       vec2 spot = mix(aPlot.xy, aAt.xy, uStreet); float up = mix(climb(st, aPlot.z), climb(st, aTier.x), uStreet);
       const float cs = ${f(Math.cos(HOUSE.turn))}, sn = ${f(Math.sin(HOUSE.turn))}; vec3 lp = vL * wide; lp.xz = mat2(cs, sn, -sn, cs) * lp.xz;
-      transformed = vec3(spot.x, up * uExag + 1.6 * uLift, spot.y) + lp;`;
+      transformed = vec3(spot.x, up * uExag + 1.6 * (1.0 - uStreet), spot.y) + lp;`;
     const vary = "varying vec3 vL; varying vec3 vN; varying float vHome; varying float vMist; uniform float uMarked; uniform float uLit;";
     const picked = "max(step(abs(vHome - uMarked), 0.5), step(abs(vHome - uLit), 0.5) * 0.65)";
 
@@ -805,7 +819,7 @@ export class IslandWorld {
       body: `vec4 st = isle(aTree.z); float e = worth(st, aKind.z), grass = grassy(e);
         float lush = e < 0.5 ? 0.16 : max(grass * mix(1.0, 0.5, clamp(e / ${GRASS[0].toFixed(1)}, 0.0, 1.0)), 0.08 * step(e, 130.0)); vLush = lush; vK = aKind.y; vY = position.y; vMist = st.y;
         float s = aTree.w * smoothstep(0.0, 0.12, lush - aKind.x * 0.98) * (1.0 - uStreet) * smoothstep(aKind.y * 0.5, aKind.y * 0.5 + 0.5, ${grow});
-        transformed = vec3(aTree.x + position.x * s, climb(st, aKind.z) * uExag + 1.6 * uLift + position.y * s * (1.0 + aKind.y * 0.4), aTree.y + position.z * s);`,
+        transformed = vec3(aTree.x + position.x * s, climb(st, aKind.z) * uExag + 1.6 * (1.0 - uStreet) + position.y * s * (1.0 + aKind.y * 0.4), aTree.y + position.z * s);`,
     }, {
       head: "varying float vY; varying float vK; varying float vLush; varying float vMist;",
       color: `vec3 leaf = mix(vec3(0.045, 0.19, 0.075), vec3(0.17, 0.34, 0.08), vK); leaf = mix(leaf, vec3(0.42, 0.36, 0.08), step(0.93, vK));
@@ -847,7 +861,7 @@ export class IslandWorld {
     this.renderer.setSize(w, h, false);
     if (this.start) { this.jump(this.start); return; }
     if (this.fitted) this.refit = true;
-    else if (was && !this.home && zoomOf(this.goal.w / was) > STREET_FADE[0]) {   // 看街道(或正要飛過去)時欄位開合,只多看或少看一點,比例尺不變
+    else if (was && !this.home && zoomOf(this.goal.w / was) >= STREET_ZOOM - STREET_SLACK) {   // 看街道(或正要飛過去)時欄位開合,只多看或少看一點,比例尺不變
       const same = this.reach / was; this.cam.w *= same; this.goal.w *= same;
     }
   }
@@ -970,17 +984,17 @@ export class IslandWorld {
     const zoom = this.zoomAt(this.cam.w), here: XY = [this.cam.x, this.cam.y];
     if (this.streets && !this.fitted) {
       const inside = (b: Block) => !b.far && here[0] >= b.box[0] && here[0] <= b.box[2] && here[1] >= b.box[1] && here[1] <= b.box[3] && onLand(here, b.rings);
-      if (zoom >= STREET_ZOOM && !(this.landed && inside(this.landed))) {
+      if (this.inland && !(this.landed && inside(this.landed))) {
         const b = this.blocks.find(inside) ?? this.nearest(here);
         if (b) { this.offshore ??= { x: b.cx, y: b.cy, w: OFFING }; this.landed = b; this.thicken(b); }
-      } else if (this.landed && zoom < STREET_FADE[0] && this.cam.w > this.fitWidth(this.landed) * 2) {
+      } else if (this.landed && !this.inland && this.cam.w > this.fitWidth(this.landed) * 2) {
         this.landed = null; this.offshore = null;
       }
     }
     const W = this.size.w - this.pad.right, H = this.size.h - this.pad.bottom;   // 只算沒被面板蓋住的地方
     const corners = [[0, 0], [W, 0], [0, H], [W, H]].map(([px, py]) => { const [gx, gy] = this.ground(px, py, this.cam.w); return toLngLat(here[0] + gx, here[1] + gy); });
     const lngs = corners.map((c) => c[0]), lats = corners.map((c) => c[1]), [lng, lat] = toLngLat(...here);
-    return { lng, lat, zoom, bounds: [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)], streets: this.streets != null && zoom >= STREET_ZOOM, area: this.landed?.key ?? null, ...this.crossing(here) };
+    return { lng, lat, zoom, bounds: [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)], streets: this.inland, area: this.landed?.key ?? null, ...this.crossing(here) };
   }
   /** 該換一張圖了嗎:全台圖上某一帶已經佔滿畫面、或在一帶裡走到別的縣市 → 換進那一帶;在一帶裡縮到底 → 換回全台 */
   private crossing([x, y]: XY): Pick<View, "into" | "out"> {
@@ -998,14 +1012,15 @@ export class IslandWorld {
     if (!map) return stay;
     return { into: this.cam.w <= this.wholeBox(this.blocks.filter((b) => cityByName(b.city)?.map === map).map((b) => b.box)).w * 0.9 ? map : null, out: false };
   }
-  get streetStatus(): StreetStatus { return this.streets?.status ?? "off"; }
+  /** 街道圖載到哪裡了;看島的時候一律是 off */
+  get streetStatus(): StreetStatus { return this.tide > 0 && this.streets ? this.streets.status : "off"; }
 
   /** 畫面寬 w 時的俯角:越近越平視,看得到房子的立面 */
   private pitchAt(w: number) {
     // 全台那張縮小了 8 倍,要照真正的寬度算,換圖時才不會突然變俯角
     const p = 0.93 - Math.max(0, Math.min(1, Math.log(4200 / (w * this.geo.scale)) / Math.log(4200 / 260))) * 0.27;
     // 看街道時再抬高一點,路名才不會被壓扁
-    return this.streets ? p + (1 - p) * smooth(STREET_FADE[1], 16.5, this.zoomAt(w)) : p;
+    return this.streets ? p + (1 - p) * smooth(...OVERHEAD, this.zoomAt(w)) : p;
   }
   /** 螢幕上的點落在高度 h 的水平面的哪裡(相對鏡頭中心);不給就是海平面 */
   private ground(px: number, py: number, w: number, h = 0): XY {
@@ -1040,7 +1055,7 @@ export class IslandWorld {
   /** 一棟房子現在站在哪裡、多高。跟 raiseHomes 的 shader 同一套:示意位置 → 真正的位置 */
   private stand(h: Home, exag: number): [number, number, number] {
     const v = this.u.uStreet.value, from = h.plot ?? h.at, mix = (a: number, b: number) => a + (b - a) * v;
-    return [mix(from[0], h.at[0]), mix(from[1], h.at[1]), mix(this.climb(h.block, h.step), this.climb(h.block, h.tier)) * exag + 1.6 * this.u.uLift.value];
+    return [mix(from[0], h.at[0]), mix(from[1], h.at[1]), mix(this.climb(h.block, h.step), this.climb(h.block, h.tier)) * exag + 1.6 * (1 - v)];
   }
   /** 滾輪與兩指縮放:緊跟著手,游標底下的東西全程留在原處 */
   zoom(factor: number, px: number, py: number) {
@@ -1075,6 +1090,14 @@ export class IslandWorld {
     if (!this.cam.w) { this.cam = { ...this.goal }; this.soar = false; }   // 第一次有目標:直接從那裡開場(整片海,或網址指定的那座島)
     const calm = !Number.isFinite(dt), ease = (ms: number) => (calm ? 1 : 1 - Math.exp(-dt / ms));
     let moving = false;
+    // 走近到看街道的距離就退潮,退遠了再漲回來。照時間走、不照遠近走,才不會停在一半
+    // 要退回海上時早一點漲,拉遠之後才不會還是滿街的牌子
+    const edge = STREET_ZOOM - (this.inland ? STREET_SLACK : 0), here = this.zoomAt(this.cam.w), streets = this.streets != null && s.geo.scale === 1;
+    this.inland = streets && (this.zoomAt(this.goal.w) >= edge ? here >= edge : this.inland && here > STREET_ZOOM + EARLY_FLOOD);
+    const ebbed = this.inland ? 1 : 0;
+    if (calm || this.tide < 0) this.tide = ebbed;
+    else if (this.tide !== ebbed) { this.tide = Math.max(0, Math.min(1, this.tide + (ebbed ? dt : -dt) / TIDE_MS)); moving = true; }
+    this.u.uStreet.value = smooth(0, 1, this.tide);
     const toward = (now: number, to: number, ms: number, near: number) => {
       if (Math.abs(to - now) <= near) return to;
       moving = true; return now + (to - now) * ease(ms);
@@ -1102,7 +1125,7 @@ export class IslandWorld {
       if (this.anchor) {
         const { px, py, at } = this.anchor, [x, y, h] = at(this.exagAt(this.cam.w)), [gx, gy] = this.ground(px, py, this.cam.w, h), to = this.clamp({ x: x - gx, y: y - gy, w: this.goal.w });
         this.goal.x = this.cam.x = to.x; this.goal.y = this.cam.y = to.y;
-        if (Math.abs(this.goal.w / this.cam.w - 1) <= 0.002) this.anchor = null;
+        if (Math.abs(this.goal.w / this.cam.w - 1) <= 0.002 && (this.tide === 0 || this.tide === 1)) this.anchor = null;   // 島還在沉的時候也要釘住,不然畫面會滑一下
       }
       for (const c of ["x", "y"] as const) this.cam[c] = toward(this.cam[c], this.goal[c], 170, this.goal.w / 5000);
     }
@@ -1115,7 +1138,7 @@ export class IslandWorld {
     }
     this.azimuth = toward(this.azimuth, this.turnTo, 170, 0.002);
 
-    const street = this.streets != null && this.zoomAt(this.goal.w) >= STREET_ZOOM, landed = street ? null : this.landed;
+    const street = this.inland, landed = street ? null : this.landed;
     s.blocks.forEach((b, i) => {
       b.z = toward(b.z, targetHeight(b, landed?.key), 230, 0.08);
       s.shade[i] = toward(s.shade[i], b.price ?? 0, 260, 0.2);
@@ -1134,21 +1157,17 @@ export class IslandWorld {
     const rise = Math.pow(k, k < 1 ? 0.6 : 0.1 + 0.1 * this.ashore) * squat;
     this.rise = this.rise ? toward(this.rise, rise, 200, 0.004) : rise;
 
-    if (this.housesDue && (!this.flight || this.zoomAt(this.cam.w) > STREET_FADE[0] - 0.6)) { this.housesDue = false; this.buildHomes(s); moving = true; }
+    if (this.housesDue && (!this.flight || this.zoomAt(this.cam.w) > STREET_ZOOM - 0.8)) { this.housesDue = false; this.buildHomes(s); moving = true; }
     return moving;
   }
 
   /** 畫面寬 w 時,地形的高度要乘幾倍 */
   private exagAt(w: number) {
-    const unit = w / this.reach, flat = this.streets ? smooth(...FLATTEN, zoomOf(unit * this.geo.scale)) : 0;
-    return ((this.rise * unit) / Math.cos(this.pitchAt(w))) * (1 - flat * 0.9);
+    return ((this.rise * w) / this.reach / Math.cos(this.pitchAt(w))) * (1 - this.u.uStreet.value * 0.9);
   }
   private aim() {
     const { w: W, h: H } = this.size, unit = this.cam.w / this.reach;
     this.pitch = this.pitchAt(this.cam.w);
-    const zoom = this.streets ? zoomOf(unit * this.geo.scale) : 0, flat = smooth(...FLATTEN, zoom);
-    this.u.uStreet.value = this.streets ? smooth(...STREET_FADE, zoom) : 0;
-    this.u.uLift.value = 1 - flat * 0.97;
     this.u.uUnit.value = unit;
     // 軌道、車站、房子靠近了才出現;登島時一定要看得到
     this.u.uClose.value = Math.max(this.ashore, 1 - smooth(2, 3.2, unit));
@@ -1195,8 +1214,9 @@ export class IslandWorld {
       if (pose !== this.pose) { this.pose = pose; this.movedAt = now; }
       if (this.streets && this.geo.scale === 1) {
         // 要飛去街道時先畫目的地那一張,降落時街道已經在那裡;不必一路重畫沿途
-        const ahead = this.flight != null && this.zoomAt(this.goal.w) > STREET_FADE[0];
-        if (ahead || this.u.uStreet.value > 0) this.streets.want(this.shot(ahead ? this.goal : this.cam), ahead || now - this.movedAt > 90, now);
+        const ahead = this.flight != null && this.zoomAt(this.goal.w) >= STREET_ZOOM;
+        // 快走到街道了就先畫,退潮時街道才已經在那裡
+        if (ahead || this.tide > 0 || this.zoomAt(this.goal.w) > STREET_ZOOM - 0.4) this.streets.want(this.shot(ahead ? this.goal : this.cam), ahead || now - this.movedAt > 90, now);
       }
       this.fillTable(input);
       this.renderer.shadowMap.needsUpdate = true;
@@ -1246,7 +1266,7 @@ export class IslandWorld {
   hit(px: number, py: number): Hit | null {
     const thing = this.signAt(px, py) ?? this.doorAt(px, py);
     if (thing) return thing;
-    if (this.streets && this.zoomAt(this.cam.w) > FLATTEN[1]) return null;   // 走在街上時,點地面不該被帶去別座島
+    if (this.inland) return null;   // 走在街上時,點地面不該被帶去別座島
     const land = this.strike(px, py)?.b;
     return land && land !== this.landed ? { area: land.key } : null;
   }
@@ -1351,7 +1371,7 @@ export class IslandWorld {
         const p = this.at(st.at[0], st.at[1], this.climb(b, this.tierAt(s, this.blocks.indexOf(b), st.at)) * exag + 3);
         sign(`站${st.name}`, name(st), p.x, p.y + 32, { size: 13, fg: INK, halo: "rgba(255,255,255,.9)" });
       }
-      if (zoom < FLATTEN[1]) for (const o of this.blocks) if (o !== b && o.price != null) {
+      if (zoom < AREA_SIGN_ZOOM) for (const o of this.blocks) if (o !== b && o.price != null) {
         const p = this.at(o.cx, o.cy, this.climb(o, Infinity) * exag);
         sign(`島${o.key}`, `${o.label} ${Math.round(o.price)}`, p.x, p.y + 10, { size: 13, fg: "#fff", hit: { area: o.key }, halo: "rgba(8,60,92,.8)" });
       }

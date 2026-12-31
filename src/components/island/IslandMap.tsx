@@ -3,7 +3,6 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import type { IslandGeo, XY } from "@/lib/island-geo";
 import type { Block, Hit, ProjectRef, SceneInput, Stop, TownHouse, View } from "@/lib/island-blocks";
 import { IslandWorld } from "@/lib/island-world";
-import { STREET_FADE } from "@/lib/map-const";
 import type { StreetStatus } from "@/lib/street-ground";
 import { cn } from "@/lib/utils";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -52,7 +51,7 @@ const IslandMap = forwardRef<IslandMapHandle, IslandMapProps>(function IslandMap
     if (first.current) w.jump(first.current);
     world.current = w;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let frame = 0, last = 0, drawn = 0, settled = 0, zoom = 0, told: StreetStatus = "off", seen = true;
+    let frame = 0, last = 0, drawn = 0, settled = 0, told: StreetStatus = "off", seen = true;
     const tick = (now: number) => {
       frame = requestAnimationFrame(tick);
       const cw = el.clientWidth, ch = el.clientHeight;
@@ -68,12 +67,10 @@ const IslandMap = forwardRef<IslandMapHandle, IslandMapProps>(function IslandMap
         settled = now; dirty.current = true;
         const box = el.getBoundingClientRect();
         w.covered = [...(el.parentElement?.querySelectorAll("[data-over-map]") ?? [])].map((o) => { const r = o.getBoundingClientRect(); return [r.left - box.left, r.top - box.top, r.width, r.height]; });
-        const v = w.settle();
-        zoom = v.zoom;
-        report.current?.(v);
+        report.current?.(w.settle());
       }
       if (!moving) w.idle(now);
-      const status = zoom > STREET_FADE[0] ? w.streetStatus : "off";
+      const status = w.streetStatus;
       if (status !== told) { told = status; setStreets(status); }
     };
     frame = requestAnimationFrame(tick);
