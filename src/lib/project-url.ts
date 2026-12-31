@@ -25,6 +25,9 @@ export function movedTo(requested: string, host: string, insecure = false): stri
   return `https://${host}${url.pathname}${url.search}`;
 }
 
+/** 轉址的回應。Cloudflare 的快取只認路徑、不認網域:轉址一旦被留下來,新網址的人也會拿到,變成一直轉給自己 */
+export const moveTo = (address: string) => new Response(null, { status: 301, headers: { Location: address, "Cache-Control": "no-store" } });
+
 /** 對外的絕對網址基底(canonical / sitemap 用) */
 export function siteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");

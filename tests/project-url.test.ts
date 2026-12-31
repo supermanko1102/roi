@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { movedTo } from "../src/lib/project-url";
+import { movedTo, moveTo } from "../src/lib/project-url";
 
 test("old addresses move to the new domain with the same page and query", () => {
   const host = "priceisland.com", old = "https://houseland.someone.workers.dev";
@@ -11,4 +11,11 @@ test("old addresses move to the new domain with the same page and query", () => 
   assert.equal(movedTo("https://priceisland.com/", host), null, "新網址不能轉給自己");
   assert.equal(movedTo("http://priceisland.com/?m=north", host, true), "https://priceisland.com/?m=north");
   assert.equal(movedTo("http://localhost:8787/", host, true), null);
+});
+
+test("redirects are never cached: the cache ignores the domain and would loop the new address onto itself", () => {
+  const res = moveTo("https://priceisland.com/project/a");
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get("location"), "https://priceisland.com/project/a");
+  assert.equal(res.headers.get("cache-control"), "no-store");
 });

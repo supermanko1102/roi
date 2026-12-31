@@ -13,7 +13,7 @@ import { GET as projectIndex } from "./app/api/project-index/route";
 import { GET as railLines } from "./app/api/rail-lines/route";
 import { GET as stations } from "./app/api/stations/route";
 import { GET as zones } from "./app/api/zones/route";
-import { movedTo } from "./lib/project-url";
+import { movedTo, moveTo } from "./lib/project-url";
 import { useBucket, type Bucket } from "./lib/site-data";
 
 const API: Record<string, (req: Request) => Promise<Response>> = {
@@ -29,11 +29,11 @@ const worker = {
     if (api) { useBucket(env.SITE_DATA); return api(req); }
     // cf-visitor 只有真的 Cloudflare 才有:本機 wrangler dev 也是 http,不能轉去正式網站
     const moved = movedTo(req.url, env.SITE_HOST, req.headers.get("cf-visitor")?.includes('"http"'));
-    if (moved) return Response.redirect(moved, 301);
+    if (moved) return moveTo(moved);
     const res: Response = await next.fetch(req, env, ctx);
-    if (req.method !== "GET" || res.status !== 200 || !(pathname.startsWith("/project/") || pathname === "/sitemap.xml")) return res;
     const headers = new Headers(res.headers);
-    headers.set("Cache-Control", PAGE_CACHE);
+    headers.append("Vary", "Host, CF-Visitor");   // 快取依網域與 http/https 分開存,舊網址才不會拿到新網址留下的頁面而不轉址
+    if (req.method === "GET" && res.status === 200 && (pathname.startsWith("/project/") || pathname === "/sitemap.xml")) headers.set("Cache-Control", PAGE_CACHE);
     return new Response(res.body, { status: res.status, headers });
   },
 };
