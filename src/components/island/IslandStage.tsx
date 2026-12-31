@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { cityByName } from "@/lib/cities";
 import { buildBlocks, onLand, type Block } from "@/lib/island-blocks";
-import { BUDGET, PING, type IslandProject, type IslandsPayload } from "@/lib/island-core";
+import type { IslandProject, IslandsPayload } from "@/lib/island-core";
 import { toXY, type IslandGeo } from "@/lib/island-geo";
 import { TIER } from "@/lib/island-terrain";
 import { projectPath } from "@/lib/project-url";
@@ -45,10 +45,7 @@ export default function IslandStage({ city, district, name, lng, lat, price }: {
   }, [geo, data, city, district, name, lng, lat, price]);
   const [island, setIsland] = useState<Block | null>(null);
   const shown = island ?? scene?.home ?? null;
-  // 這一頁不比預算:給到最寬,島面與屋頂都用正常顏色
-  const input = useMemo(() => ({
-    budget: BUDGET.max, ping: PING.min, height: "price" as const, selected: shown?.key ?? null, marked: { city, district, name },
-  }), [shown?.key, city, district, name]);
+  const input = useMemo(() => ({ selected: shown?.key ?? null, marked: { city, district, name } }), [shown?.key, city, district, name]);
 
   if (!geo || !scene || !shown) return null;
   return (

@@ -8,25 +8,26 @@ import type { ProjectSummary } from "@/components/product-kit";
 
 // 街道上建案的純運算(不碰 React/DOM):篩選、排序、網址狀態、名牌文字。
 
+/** 最近的一個點。先用平面距離挑,只有挑中的才算真正的距離:三千多個建案乘上幾百個站,一格之內要算完 */
+function nearest(lng: number, lat: number, list: TransportStop[], squeeze: number): { stop: TransportStop; m: number } | null {
+  let best: TransportStop | null = null, gap = Infinity;
+  for (const s of list) {
+    const dx = (s.lng - lng) * squeeze, dy = s.lat - lat, d = dx * dx + dy * dy;
+    if (d < gap) { gap = d; best = s; }
+  }
+  return best && { stop: best, m: Math.round(haversineM(lat, lng, best.lat, best.lng)) };
+}
+
 /** 幫每個點補上最近車站/交流道的名稱與直線距離(篩選與清單共用同一套口徑)。 */
 export function enrichNearestTransport(base: PresaleFC | null, rail: TransportStop[], ic: TransportStop[]): PresaleFC | null {
   if (!base) return null;
   return { ...base, features: base.features.map((f) => {
-    const [lng, lat] = f.geometry.coordinates;
-    let st: { name: string; line: string; m: number } | null = null;
-    for (const s of rail) {
-      const m = haversineM(lat, lng, s.lat, s.lng);
-      if (!st || m < st.m) st = { name: s.name, line: s.line, m };
-    }
-    let nearIc: { name: string; m: number } | null = null;
-    for (const s of ic) {
-      const m = haversineM(lat, lng, s.lat, s.lng);
-      if (!nearIc || m < nearIc.m) nearIc = { name: s.name, m };
-    }
+    const [lng, lat] = f.geometry.coordinates.map(Number), squeeze = Math.cos((lat * Math.PI) / 180);
+    const st = nearest(lng, lat, rail, squeeze), road = nearest(lng, lat, ic, squeeze);
     return { ...f, properties: {
       ...f.properties,
-      ...(st ? { st_name: st.name, st_line: st.line, st_m: Math.round(st.m) } : {}),
-      ...(nearIc ? { ic_name: nearIc.name, ic_m: Math.round(nearIc.m) } : {}),
+      ...(st ? { st_name: st.stop.name, st_line: st.stop.line, st_m: st.m } : {}),
+      ...(road ? { ic_name: road.stop.name, ic_m: road.m } : {}),
     } };
   }) };
 }

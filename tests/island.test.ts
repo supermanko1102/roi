@@ -4,10 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { CITIES, MAPS, TAIWAN, type AnyMap } from "../src/lib/cities";
 import { inRing } from "../src/lib/geo";
-import {
-  INITIAL_STATE, areaPrice, budgetToReach, canAfford, priceCeiling, readIslandState, writeIslandState,
-} from "../src/lib/island-core";
-import { buildBlocks, targetHeight } from "../src/lib/island-blocks";
+import { INITIAL_STATE, areaPrice, readIslandState, writeIslandState } from "../src/lib/island-core";
+import { buildBlocks, farBlocks, targetHeight, type Camera } from "../src/lib/island-blocks";
+import { Flight } from "../src/lib/island-flight";
 import { terrace, tiersFor } from "../src/lib/island-terrain";
 import * as THREE from "three";
 import { covers, groundMatrix, plan, type Shot } from "../src/lib/street-ground";
@@ -16,18 +15,7 @@ import { carveIslands, signedArea, simplifyRing, toLngLat, toXY, unitAt, zoomOf,
 
 test("area price is weighted by deals and refuses thin samples", () => {
   assert.deepEqual(areaPrice([{ price: 50, deals: 9 }]), { price: null, deals: 9 });
-  assert.equal(canAfford(null, 6000, 12), false);
   assert.deepEqual(areaPrice([{ price: 40, deals: 30 }, { price: 80, deals: 5 }]), { price: 40, deals: 35 });
-});
-
-test("affordability, ceiling and the budget suggestion agree with each other", () => {
-  assert.equal(priceCeiling(1500, 30), 50);
-  assert.equal(canAfford(50, 1500, 30), true);
-  assert.equal(canAfford(50.1, 1500, 30), false);
-  const need = budgetToReach(56.4, 30);
-  assert.equal(need, 1700);
-  assert.equal(canAfford(56.4, need, 30), true);
-  assert.equal(canAfford(56.4, need - 50, 30), false);
 });
 
 const box = (x: number, y: number, w: number, h: number): XY[] => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
@@ -44,11 +32,9 @@ test("touching, overlapping and enclosed areas all become separate islands", () 
   });
 });
 
-test("home url state round-trips, clamps bad input and stays empty by default", () => {
+test("home url state round-trips, ignores bad or retired input and stays empty by default", () => {
   assert.equal(writeIslandState(INITIAL_STATE), "");
-  const s = { budget: 2200, ping: 25, level: "district", height: "area", area: "桃園市|中路重劃區" } as const;
-  assert.deepEqual(readIslandState(new URLSearchParams(writeIslandState(s))), s);
-  assert.deepEqual(readIslandState(new URLSearchParams("b=abc&p=999&lv=x&h=y")), { ...INITIAL_STATE, ping: 50 });
+  assert.deepEqual(readIslandState(new URLSearchParams("b=2200&p=25&lv=x&h=area")), INITIAL_STATE);   // 以前分享出去、帶著預算的網址
   assert.equal(readIslandState(new URLSearchParams("at=桃園市|八德")).level, "zone");   // 改預設之前的網址
   for (const level of ["zone", "district"] as const) for (const area of [null, "桃園市|八德區"]) {
     const t = { ...INITIAL_STATE, level, area };
@@ -146,9 +132,10 @@ test("street style keeps the tile source, puts rails under road names and drops 
 test("terrain height speaks price: one more terrace per 20 萬, same ruler for every island", () => {
   const geo = terrain("north");
   assert.deepEqual([null, 12, 20, 28, 50, 194].map(tiersFor), [1, 1, 1, 2, 3, 10]);
-  const at = (price: number | null, selected: string | null = null) => targetHeight({ key: "a", price }, { selected });
+  const at = (price: number | null, landed: string | null = null) => targetHeight({ key: "a", price }, landed);
   assert.ok(Math.abs(at(100) / at(50) - 2) < 1e-9 && at(28) > at(null));
-  assert.equal(at(100, "b"), 1);   // 登上別座島時沉到水面
+  assert.ok(at(100, "b") < at(100) && at(100, "b") > at(null) && at(null, "b") === at(null));   // 登上別座島時退低,但不沉下去
+  assert.equal(at(100, "a"), at(100));
   for (const s of [...geo.districts, ...geo.zones.filter((_, i) => i % 6 === 0)]) for (const ring of s.rings) {
     const t = terrace(ring, 194);
     assert.equal(Math.max(...t.terraces.map((x) => x.tier)), 10, s.key);        // 再小的島,階數也要數得出來
@@ -157,4 +144,51 @@ test("terrain height speaks price: one more terrace per 20 萬, same ruler for e
     const top = t.terraces.find((x) => x.tier === 10)!.outer, mid = top.reduce((q, p) => [q[0] + p[0] / top.length, q[1] + p[1] / top.length], [0, 0]) as XY;
     if (inRing(mid[0], mid[1], top)) assert.ok(t.tierAt(mid) >= 9, s.key);
   }
+});
+
+test("other counties surround a region as backdrop, at the same scale and never twice", () => {
+  const taiwan = terrain(TAIWAN), data = { as_of: null, projects: [], zones: [], districts: taiwan.districts.map((d) => ({ key: d.key, price: 30, deals: 20, projects: [] })) };
+  for (const { key: map } of MAPS) {
+    const far = farBlocks(taiwan, data, map), own = CITIES.filter((c) => c.map === map).map((c) => c.name);
+    assert.ok(far.every((b) => b.far && !own.includes(b.city) && !b.projects.length), map);
+    if (map === "kinmen") assert.equal(far.length, 0);   // 金門在全台圖上畫得比實際近,不能拿來當遠景
+    else assert.equal(far.length, CITIES.filter((c) => c.map !== map && c.map !== "kinmen").length, map);
+  }
+  // 桃園從南邊看過去,要落在它真正的位置上
+  const seen = farBlocks(taiwan, data, "kaoping").find((b) => b.city === "桃園市")!, real = terrain("north").districts.filter((d) => d.city === "桃園市").flatMap((d) => d.rings.flat());
+  const middle = (n: 0 | 1) => (Math.min(...real.map((p) => p[n])) + Math.max(...real.map((p) => p[n]))) / 2;
+  assert.ok(Math.hypot(seen.cx - middle(0), seen.cy - middle(1)) < 1500);
+});
+
+const flights: [string, Camera, Camera][] = [
+  ["dive into a far street", { x: 0, y: 0, w: 4000 }, { x: 900, y: -400, w: 60 }],
+  ["climb back out", { x: 900, y: -400, w: 60 }, { x: 0, y: 0, w: 4000 }],
+  ["hop to a neighbour", { x: 0, y: 0, w: 700 }, { x: 900, y: 0, w: 800 }],
+  ["zoom on the spot", { x: 5, y: 5, w: 4000 }, { x: 5, y: 5, w: 500 }],
+];
+const near = (a: number, b: number, tolerance = 1e-6) => Math.abs(a - b) <= tolerance;
+
+test("a flight starts and lands gently, exactly on its target, without throwing it off screen", () => {
+  for (const [name, from, to] of flights) {
+    const f = new Flight(from, to), off = (c: Camera) => Math.hypot(to.x - c.x, to.y - c.y) / c.w, frames = [from];
+    while (f.done < 1) frames.push(f.step(8));
+    const last = frames.at(-1)!, step = (i: number) => Math.abs(Math.log(frames[i + 1].w / frames[i].w)) + Math.hypot(frames[i + 1].x - frames[i].x, frames[i + 1].y - frames[i].y) / frames[i].w;
+    assert.ok(near(last.x, to.x) && near(last.y, to.y) && near(last.w, to.w), name);
+    assert.ok(f.ms <= 1700, name);
+    const fastest = Math.max(...frames.slice(1).map((_, i) => step(i)));
+    assert.ok(step(0) < fastest * 0.2 && step(frames.length - 2) < fastest * 0.2, `${name} eases both ends`);
+    // 目的地在畫面上只會越來越靠近中央
+    for (let i = 1; i < frames.length; i++) assert.ok(off(frames[i]) <= off(frames[i - 1]) + 1e-6, `${name} drifts at ${i}`);
+  }
+});
+
+test("changing course mid-flight keeps moving, and a new map scale does not move the picture", () => {
+  const [, from, to] = flights[0], first = new Flight(from, to);
+  const moved = (a: Camera, b: Camera) => Math.hypot(Math.log(b.w / a.w), Math.hypot(b.x - a.x, b.y - a.y) / a.w);
+  let here = from;
+  while (first.done < 0.4) here = first.step(8);
+  const second = new Flight(here, { x: 700, y: 300, w: 50 }, first), pace = moved(here, first.step(8));
+  assert.ok(moved(here, second.step(8)) > pace * 0.5, "does not stop first");
+  const other = first.moved(8, 100, -50), a = first.step(40), b = other.step(40);
+  assert.ok(near(b.x, a.x * 8 + 100, 1e-3) && near(b.y, a.y * 8 - 50, 1e-3) && near(b.w, a.w * 8, 1e-3));
 });

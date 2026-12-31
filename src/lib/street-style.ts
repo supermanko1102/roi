@@ -6,13 +6,14 @@ import { LINE_COLOR } from "@/lib/map-colors";
  *  (CARTO 免費圖磚自 2026-11 起要求 API key,磁磚會印上 API KEY REQUIRED 浮水印) */
 export const BASE_STYLE = "https://tiles.openfreemap.org/styles/positron";
 
-const LAND = "#efe9d3", BUILT = "#e6dec3", GREEN = "#b9d59a", WATER = "#1b7ba6", ROAD = "#ffffff", ROAD_EDGE = "#d3c8a6";
+// 底色就是島面的草地:放大時只是路和房子浮出來,不會換成另一張地圖
+const LAND = "#c3d99a", BUILT = "#cfdcae", GREEN = "#9fca78", WATER = "#1b7ba6", ROAD = "#ffffff", ROAD_EDGE = "#a3b880";
 const FILL: Record<string, string> = {
-  park: GREEN, landcover_wood: GREEN, water: WATER, landuse_residential: BUILT, building: "#d9cfae", "aeroway-area": "#f6f2e2", road_area_pier: LAND,
+  park: GREEN, landcover_wood: GREEN, water: WATER, landuse_residential: BUILT, building: "#ebe3c9", "aeroway-area": "#e6ead2", road_area_pier: LAND,
 };
 const LINE: Record<string, string> = {
-  waterway: "#3b93ba", road_pier: LAND, highway_path: "#f6f2e2", highway_minor: ROAD, highway_major_inner: ROAD, highway_major_casing: ROAD_EDGE,
-  highway_major_subtle: "#dfd6b9", highway_motorway_inner: "#ffdf7e", highway_motorway_bridge_inner: "#ffdf7e", tunnel_motorway_inner: "#ffeab0",
+  waterway: "#3b93ba", road_pier: LAND, highway_path: "#e9efd6", highway_minor: ROAD, highway_major_inner: ROAD, highway_major_casing: ROAD_EDGE,
+  highway_major_subtle: "#e4ebcf", highway_motorway_inner: "#ffdf7e", highway_motorway_bridge_inner: "#ffdf7e", tunnel_motorway_inner: "#ffeab0",
   highway_motorway_casing: "#cfa640", highway_motorway_bridge_casing: "#cfa640", tunnel_motorway_casing: "#dcc07a", highway_motorway_subtle: "#e8cf8c",
 };
 const LINE_NAMES = ["match", ["get", "line"], ...Object.entries(LINE_COLOR).flat(), "#888"];

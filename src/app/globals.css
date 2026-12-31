@@ -5,7 +5,7 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  /* 房島色盤:海(品牌)、陸地(買得起)、屋頂(提醒)、太陽(行動與預算線) */
+  /* 房島色盤:海(品牌)、陸地、屋頂(提醒)、太陽(行動與指著的地方) */
   --color-ink: #10222e;
   --color-ink-soft: #51626e;
   --color-paper: #f3f7f9;

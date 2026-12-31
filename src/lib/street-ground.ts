@@ -13,6 +13,7 @@ export type StreetStatus = "off" | "loading" | "ready" | "failed";
 const SPARE = 1.3;               // 多畫一圈,平移時不必每一格都重畫
 const HURRY_MS = 200;            // 移動中最快多久重畫一次
 const PATIENCE_MS = 700;         // 圖磚遲遲沒到齊,先用手上有的
+const FIRST_MS = 4000;           // 第一張等久一點:還沒到齊的那張只有一片底色,寧可先看島面的草地
 const STEP = 128;                // 畫布尺寸以此為單位,免得每次都重新配置
 const MAX_SIDE = 3072;           // 超大螢幕改用粗一點的街道圖,不無限加大畫布
 
@@ -39,15 +40,21 @@ export function covers(have: Shot, want: Shot, settled: boolean): boolean {
     && Math.abs(-dx * s + dy * c) + (want.h * want.unit) / 2 <= (have.h * have.unit) / 2 + 1e-6;
 }
 
+/** 兩張是不是同一帶、差不多遠近:是的話直接換上,不是就重新淡入 */
+const touches = (a: Shot, b: Shot) => Math.abs(Math.log(a.unit / b.unit)) < 1.4
+  && Math.abs(a.x - b.x) < (a.w * a.unit + b.w * b.unit) / 2 && Math.abs(a.y - b.y) < (a.h * a.unit + b.h * b.unit) / 2;
+
 export class StreetGround {
   status: StreetStatus = "off";
   readonly uniforms = {
     uMap: { value: new THREE.DataTexture(new Uint8Array([239, 233, 211, 255]), 1, 1) as THREE.Texture },
-    uMapAt: { value: new THREE.Matrix3() }, uMapOn: { value: 0 },
+    uMapAt: { value: new THREE.Matrix3() },
+    uMapOn: { value: 0 },        // 街道蓋多少;由 island-world 慢慢加上去,不會突然冒出來
   };
   private map: StreetMap | null = null;
   private box: HTMLDivElement | null = null;
   private asked: Shot | null = null;
+  private shown: Shot | null = null;   // 現在貼在地上的那張
   private askedAt = 0;
   private wanted: { shot: Shot; settled: boolean } | null = null;
   private inkWidth = 0;
@@ -60,6 +67,13 @@ export class StreetGround {
     this.uniforms.uMap.value.needsUpdate = true;
   }
 
+  /** 趁使用者停下來看島時先把街道畫筆準備好;第一次開要花零點幾秒,放在飛行途中會頓一下 */
+  warm(shot: Shot) {
+    if (this.map || this.status !== "off") return;
+    this.wanted ??= { shot, settled: true };
+    void this.open(true);
+  }
+
   /** 每一格都可以叫:需要重畫時才真的動手 */
   want(shot: Shot, settled: boolean, now: number) {
     this.wanted = { shot, settled };
@@ -69,8 +83,8 @@ export class StreetGround {
     this.draw(shot, now);
   }
 
-  private async open() {
-    this.status = "loading"; this.changed();
+  private async open(quiet = false) {
+    this.status = "loading"; if (!quiet) this.changed();
     try {
       const [{ Map: Streets }, style] = await Promise.all([
         import("maplibre-gl"), fetch(BASE_STYLE).then((r) => { if (!r.ok) throw new Error(`街道底圖 ${r.status}`); return r.json(); }),
@@ -110,7 +124,10 @@ export class StreetGround {
   private lift(done: boolean) {
     const map = this.map;
     if (!map || !this.asked || this.gone) return;
-    if (!done && !map.areTilesLoaded() && performance.now() - this.askedAt < PATIENCE_MS) return;
+    // 樣式和圖磚清單還沒到之前,MapLibre 也會說「圖磚都齊了」,所以兩個一起看
+    const waited = performance.now() - this.askedAt, ready = map.isStyleLoaded() && map.areTilesLoaded();
+    const nearby = this.shown != null && touches(this.shown, this.asked);
+    if (!done && !ready && waited < (nearby ? PATIENCE_MS : FIRST_MS)) return;
     const canvas = map.getCanvas(), w = this.box!.clientWidth, h = this.box!.clientHeight;
     const at = (px: number, py: number) => { const p = map.unproject([px, py]); return toXY(p.lng, p.lat); };
     const old = this.uniforms.uMap.value;
@@ -123,7 +140,8 @@ export class StreetGround {
     this.uniforms.uMap.value.needsUpdate = true;
     this.renderer.initTexture(this.uniforms.uMap.value);
     this.uniforms.uMapAt.value.copy(groundMatrix(at(w / 2, h / 2), at(w, h / 2), at(w / 2, 0)));
-    this.uniforms.uMapOn.value = 1; this.status = "ready";
+    if (!nearby) this.uniforms.uMapOn.value = 0;   // 飛到別的地方去了:新的一張重新淡入
+    this.shown = this.asked; this.status = "ready";
     this.changed();
   }
 

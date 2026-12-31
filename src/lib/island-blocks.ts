@@ -1,7 +1,7 @@
-import type { MapKey } from "@/lib/cities";
+import { cityByName, type AnyMap, type MapKey } from "@/lib/cities";
 import { inRing } from "@/lib/geo";
 import { signedArea, type IslandGeo, type XY } from "@/lib/island-geo";
-import { type IslandHeight, type IslandLevel, type IslandProject, type IslandsPayload } from "@/lib/island-core";
+import type { IslandLevel, IslandProject, IslandsPayload } from "@/lib/island-core";
 
 // 形狀(靜態檔)+行情(API)→ 一座座島:位置、高度、島上的房子/軌道/車站。純運算,怎麼畫在 island-world.ts。
 
@@ -21,9 +21,9 @@ export type Block = {
   rails: XY[][]; stations: { name: string; open: boolean; at: XY }[];
   z: number;                    // 目前高度(動畫中會變)
   gap: number;                  // 島上房子之間的距離,決定房子蓋多大
+  far?: boolean;                // 不屬於這張圖的縣市,當遠景;點了或走過去就換到那一帶
 };
 export type SceneInput = {
-  budget: number; ping: number; height: IslandHeight;
   selected: string | null;      // 登上的島
   marked?: ProjectRef | null;   // 要特別標出來的建案
 };
@@ -79,16 +79,16 @@ function ashore(p: XY, rings: XY[][]): { at: XY; moved: number } {
 function spread(points: XY[], rings: XY[][], gap: number): XY[] {
   const out = points.map(([x, y], i): XY => [x + Math.cos(i * 2.4) * 0.01, y + Math.sin(i * 2.4) * 0.01]);
   for (let round = 0; round < 24; round++) {
-    let moved = false;
+    const moved = new Set<number>();
     for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
       const dx = out[j][0] - out[i][0], dy = out[j][1] - out[i][1], d = Math.hypot(dx, dy) || 0.01;
       if (d >= gap) continue;
       const push = (gap - d) / 2 / d;
       out[i] = [out[i][0] - dx * push, out[i][1] - dy * push]; out[j] = [out[j][0] + dx * push, out[j][1] + dy * push];
-      moved = true;
+      moved.add(i).add(j);
     }
-    for (let i = 0; i < out.length; i++) out[i] = ashore(out[i], rings).at;
-    if (!moved) break;
+    for (const i of round ? moved : out.keys()) out[i] = ashore(out[i], rings).at;
+    if (!moved.size) break;
   }
   return out;
 }
@@ -145,8 +145,19 @@ export function buildBlocks(geo: IslandGeo, data: IslandsPayload, level: IslandL
   return blocks;
 }
 
-/** 目標高度;登上一座島時,其他島沉到水面 */
-export function targetHeight(b: Pick<Block, "key" | "price">, input: Pick<SceneInput, "selected">): number {
-  if (input.selected && b.key !== input.selected) return 1;
-  return b.price == null ? LOW : b.price * RISE;
+/** 站在一帶裡看得到的其他縣市:從全台那張圖借來,放大回真正的大小。金門在全台圖上不在真正的位置,不借 */
+export function farBlocks(taiwan: IslandGeo, data: IslandsPayload, map: AnyMap): Block[] {
+  const k = taiwan.scale, big = ([x, y]: XY): XY => [x * k, y * k];
+  return buildBlocks(taiwan, data, "district").flatMap((b): Block[] => {
+    const home = cityByName(b.city)?.map;
+    if (home === map || home === "kinmen" || map === "kinmen") return [];
+    const [x0, y0] = big([b.box[0], b.box[1]]), [x1, y1] = big([b.box[2], b.box[3]]);
+    return [{ ...b, rings: b.rings.map((r) => r.map(big)), box: [x0, y0, x1, y1], cx: b.cx * k, cy: b.cy * k, area: b.area * k * k, projects: [], plots: [], far: true }];
+  });
+}
+
+/** 高度只講價格。登上一座島時,其他島放低讓開,但還留在原地 */
+export function targetHeight(b: Pick<Block, "key" | "price">, landed: string | null = null): number {
+  const own = b.price == null ? LOW : b.price * RISE;
+  return landed && b.key !== landed ? Math.max(LOW, own * 0.35) : own;
 }

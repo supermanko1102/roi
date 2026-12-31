@@ -7,8 +7,8 @@ import "./globals.css";
 // 只有品牌字樣與大標用粗黑體;中文字檔會依實際用字分段下載,所以不預載
 const heavy = Noto_Sans_TC({ weight: "900", preload: false, display: "swap", variable: "--font-heavy" });
 
-const title = `${SITE_NAME}｜你的預算，買得起哪裡？`;
-const description = "把全台灣預售屋的實價登錄變成一張立體島圖：地形越高一坪越貴，綠色長到你的預算為止；一路放大，看得到街道和每個建案。";
+const title = `${SITE_NAME}｜把全台預售屋房價變成一座座島`;
+const description = "把全台灣預售屋的實價登錄變成一張立體島圖：地形越高一坪越貴；一路放大，看得到街道和每個建案。";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
