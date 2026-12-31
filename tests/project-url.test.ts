@@ -9,5 +9,6 @@ test("old addresses move to the new domain with the same page and query", () => 
   assert.equal(movedTo("https://www.priceisland.com/project/%E6%A1%83/a", host), "https://priceisland.com/project/%E6%A1%83/a");
   assert.equal(movedTo(`${old}/api/islands?map=north`, host), null, "還開著的舊頁面要能繼續讀資料");
   assert.equal(movedTo("https://priceisland.com/", host), null, "新網址不能轉給自己");
-  assert.equal(movedTo("http://localhost:8787/", host), null);
+  assert.equal(movedTo("http://priceisland.com/?m=north", host, true), "https://priceisland.com/?m=north");
+  assert.equal(movedTo("http://localhost:8787/", host, true), null);
 });

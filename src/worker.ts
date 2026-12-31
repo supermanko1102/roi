@@ -27,7 +27,8 @@ const worker = {
   async fetch(req: Request, env: { SITE_DATA: Bucket; SITE_HOST: string }, ctx: unknown): Promise<Response> {
     const { pathname } = new URL(req.url), api = req.method === "GET" ? API[pathname] : undefined;
     if (api) { useBucket(env.SITE_DATA); return api(req); }
-    const moved = movedTo(req.url, env.SITE_HOST);
+    // cf-visitor 只有真的 Cloudflare 才有:本機 wrangler dev 也是 http,不能轉去正式網站
+    const moved = movedTo(req.url, env.SITE_HOST, req.headers.get("cf-visitor")?.includes('"http"'));
     if (moved) return Response.redirect(moved, 301);
     const res: Response = await next.fetch(req, env, ctx);
     if (req.method !== "GET" || res.status !== 200 || !(pathname.startsWith("/project/") || pathname === "/sitemap.xml")) return res;
