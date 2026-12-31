@@ -4,6 +4,7 @@ import type { EtlRunMetrics } from "../db/schema";
 import { parseCity } from "../src/lib/api-params";
 import { evaluateQuality } from "../etl/quality-check";
 import { assertReplacementSafe } from "../etl/replacement-safety";
+import { canStopEarly } from "../etl/run-all";
 
 const metrics = (count: number): EtlRunMetrics => ({
   tables: Object.fromEntries([
@@ -42,4 +43,13 @@ test("replacement guard runs before destructive publishes", () => {
   assert.throws(() => assertReplacementSafe("test", 100, 60), /跌幅超過 30%/);
   assert.throws(() => assertReplacementSafe("test", 0, 0), /新資料為 0 筆/);
   assert.doesNotThrow(() => assertReplacementSafe("test", 100, 0, true));
+});
+
+test("nightly run only stops early when nothing is new and the last full run finished", () => {
+  const same = "[115S4#1111] 內容與同季既有批次完全重複(MOI 滾動檔尚未更新),跳過整包";
+  assert.equal(canStopEarly(same, "success"), true);
+  assert.equal(canStopEarly(same, "failed"), false, "上次中途失敗:成交已入庫,定位與歸戶要補算");
+  assert.equal(canStopEarly(same, "running"), false, "上次逾時被中斷");
+  assert.equal(canStopEarly(same, undefined), false);
+  assert.equal(canStopEarly(`${same}\n[115S3] 桃園 預售 12 筆`, "success"), false);
 });

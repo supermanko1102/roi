@@ -32,13 +32,26 @@ const rocDate = (s?: string | null): string | null => {
 
 type PermitRow = typeof use_permits.$inferInsert;
 
+/** 政府網站偶爾連不上,隔一下再試 */
+async function download(url: string): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(180_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
+      return await res.text();
+    } catch (e) {
+      if (attempt === 3) throw e;
+      console.warn(`  第 ${attempt} 次下載失敗,稍後重試:${e instanceof Error ? e.message : e}`);
+      await new Promise((r) => setTimeout(r, attempt * 10_000));
+    }
+  }
+}
+
 async function fetchCached(url: string, cacheFile: string, refresh: boolean): Promise<string> {
   const p = path.join(CACHE_DIR, cacheFile);
   if (!refresh && fs.existsSync(p)) return fs.readFileSync(p, "utf-8");
   console.log(`  下載 ${url}`);
-  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
-  if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
-  const text = await res.text();
+  const text = await download(url);
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   fs.writeFileSync(p, text);
   return text;
@@ -116,12 +129,19 @@ async function main() {
     const adapter = ADAPTERS[city];
     if (!adapter) { console.warn(`[use-permits] ${city} 無 adapter,略過`); continue; }
     console.log(`[use-permits] ${city}`);
-    const rows = await adapter(refresh);
+    const [{ n: previous }] = await db.select({ n: count() }).from(use_permits)
+      .where(eq(use_permits.city, city));
+    let rows: PermitRow[];
+    try { rows = await adapter(refresh); }
+    catch (e) {
+      // 使照一季到一年才更新一次:下載不到就沿用資料庫裡的,不要讓當天的成交更新跟著停擺
+      if (!previous) throw e;
+      console.warn(`::warning::[use-permits] ${city} 下載失敗,沿用既有 ${previous} 張:${e instanceof Error ? e.message : e}`);
+      continue;
+    }
     // 同一使照號碼在來源重複時保留第一筆
     const seen = new Set<string>();
     const uniq = rows.filter((r) => !seen.has(r.license_no) && (seen.add(r.license_no), true));
-    const [{ n: previous }] = await db.select({ n: count() }).from(use_permits)
-      .where(eq(use_permits.city, city));
     assertReplacementSafe(`[use-permits] ${city}`, previous, uniq.length, allowEmpty);
     await db.transaction(async (tx) => {
       await tx.delete(use_permits).where(eq(use_permits.city, city));

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { eq } from "drizzle-orm";
+import { pathToFileURL } from "node:url";
+import { desc, eq, notLike } from "drizzle-orm";
 import { createDb, etl_runs } from "../db/client";
 import {
   collectQualityMetrics, evaluateQuality, latestSuccessfulMetrics, writeActionsSummary,
@@ -37,11 +38,22 @@ function runScript(name: string): Promise<string> {
   });
 }
 
+/** 能不能提前收工:沒有新成交,而且上一次有完整跑完。上次中途失敗的話,成交已入庫但定位、歸戶還沒算,要補算 */
+export function canStopEarly(parseOutput: string, lastFullRun: string | undefined): boolean {
+  return lastFullRun === "success"
+    && /內容與同季既有批次完全重複/.test(parseOutput)
+    && !/(買賣|預售) \d+ 筆/.test(parseOutput);
+}
+
 async function main() {
   const { db, pool } = createDb();
   const previous = await latestSuccessfulMetrics(db);
+  // 只跑部分步驟的紀錄在名稱後面帶「(步驟)」,不算完整跑過
+  const [last] = await db.select({ status: etl_runs.status }).from(etl_runs)
+    .where(notLike(etl_runs.workflow, "%(%")).orderBy(desc(etl_runs.id)).limit(1);
+  const workflow = process.env.ETL_WORKFLOW ?? "etl:all";
   const [run] = await db.insert(etl_runs).values({
-    workflow: process.env.ETL_WORKFLOW ?? "etl:all",
+    workflow: requested.length ? `${workflow}(${STEPS.join(",")})` : workflow,
     status: "running",
     git_sha: process.env.GITHUB_SHA ?? null,
   }).returning({ id: etl_runs.id });
@@ -53,9 +65,7 @@ async function main() {
       const output = await runScript(step);
       // 每日 cron 空跑短路:parse 把所有批次都判為重複(MOI 未更新)且沒有任何
       // 城市入庫時,後續統計/定位/歸戶全是無效重算,直接提前收工
-      if (step === "etl:parse"
-          && /內容與同季既有批次完全重複/.test(output)
-          && !/(買賣|預售) \d+ 筆/.test(output)) {
+      if (step === "etl:parse" && canStopEarly(output, last?.status)) {
         console.log("[etl-run] 無新資料(MOI 尚未更新),提前收工");
         break;
       }
@@ -84,4 +94,5 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  main().catch((e) => { console.error(e); process.exit(1); });
