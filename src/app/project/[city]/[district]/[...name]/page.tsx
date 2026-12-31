@@ -1,13 +1,14 @@
 import { cache } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { Brand, SITE_NAME } from "@/components/brand";
 import ProjectDrawer, { type PDetail } from "@/components/ProjectDrawer";
 import { Figure, fmtP } from "@/components/drawer-kit";
 import IslandStage from "@/components/island/IslandStage";
 import { parseCity, validText } from "@/lib/api-params";
 import { placeName } from "@/lib/cities";
+import { splitHousehold } from "@/lib/household-names";
 import { projectMapPath, projectPath, siteUrl } from "@/lib/project-url";
 import { readDetail } from "@/lib/site-data";
 import { stageText } from "@/lib/stage";
@@ -32,6 +33,12 @@ const load = cache(async (cityRaw: string, districtRaw: string, nameRaw: string)
 const fromParams = async (params: Params) => {
   const { city, district, name } = await params;
   return load(city, district, name.join("/"));
+};
+/** 以前一戶一頁的舊網址,帶去合併後的建案 */
+const mergedInto = async (params: Params) => {
+  const { city, district, name } = await params, home = parseCity(decode(city)).value, area = decode(district);
+  const one = home && splitHousehold(home, area, decode(name.join("/")));
+  return one ? projectPath(home, area, one.project) : null;
 };
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
@@ -59,7 +66,11 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 export default async function ProjectPage({ params }: { params: Params }) {
   const found = await fromParams(params);
-  if (!found) notFound();
+  if (!found) {
+    const moved = await mergedInto(params);
+    if (moved) permanentRedirect(moved);
+    notFound();
+  }
   const { city, district, name, detail } = found;
   const p = detail.project, { basis, n, price, total, area } = detail.headline;
   // 完工了但轉售還不夠多時,大字仍是預售價,要講清楚是哪時候的價格

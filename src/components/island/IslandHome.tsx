@@ -10,6 +10,7 @@ import { CITIES, MAPS, TAIWAN, cityByName, cityDisplay, isMapKey, placeName, typ
 import { INITIAL_STATE, readIslandState, writeIslandState, type IslandState, type IslandsPayload, type Place } from "@/lib/island-core";
 import { toXY, type IslandGeo, type XY } from "@/lib/island-geo";
 import { buildBlocks, farBlocks, refKey, type Block, type ProjectRef, type SceneInput, type View } from "@/lib/island-blocks";
+import { splitHousehold } from "@/lib/household-names";
 import { PROJECT_ZOOM, STREET_ZOOM } from "@/lib/map-const";
 import type { ProjectIndexEntry, SearchSuggestion } from "@/lib/map-types";
 import { NO_FILTERS, countFilters, readStreetFilters, writeStreetFilters, type StreetFilters } from "@/lib/map-view";
@@ -45,7 +46,8 @@ function readProject(q: URLSearchParams): ProjectRef | null {
   if (parts.length < 2) return null;
   const [raw, district, ...name] = parts.length >= 3 ? parts : ["桃園市", ...parts];
   const city = CITIES.find((c) => c.name === raw || c.aliases.includes(raw))?.name ?? raw;   // 台北市 → 臺北市
-  return { city, district, name: name.join("|") };
+  const full = name.join("|");
+  return { city, district, name: splitHousehold(city, district, full)?.project ?? full };   // 以前一戶一個建案的舊連結,帶到合併後的
 }
 
 /** 面板會蓋住地圖多少 px;手機是從底下升起的半頁 */

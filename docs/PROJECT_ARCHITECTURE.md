@@ -224,17 +224,18 @@ NLSC 只是「候選地址驗證與定位服務」，它不知道哪個地址屬
 1. `etl:download`
 2. `etl:parse`
 3. `etl:fix-names`
-4. `etl:geocode`
-5. `etl:stats`
-6. `etl:use-permits`
-7. `etl:communities`
-8. `etl:geocode-projects`
-9. `etl:geocode-lots`
-10. `etl:match-leju`
-11. `etl:presale-doors`
-12. `etl:permit-doors`
-13. `etl:repair-projects`
-14. `etl:zone-bands`
+4. `etl:merge-households`
+5. `etl:geocode`
+6. `etl:stats`
+7. `etl:use-permits`
+8. `etl:communities`
+9. `etl:geocode-projects`
+10. `etl:geocode-lots`
+11. `etl:match-leju`
+12. `etl:presale-doors`
+13. `etl:permit-doors`
+14. `etl:repair-projects`
+15. `etl:zone-bands`
 
 `etl:all` 會：
 
@@ -246,6 +247,9 @@ NLSC 只是「候選地址驗證與定位服務」，它不知道哪個地址屬
 - 無論成功或失敗都關閉 DB pool。
 - 內政部沒有新資料時，解析完就提前收工；但上一次沒有完整跑完的話會全部補算（成交已入庫、定位與歸戶還沒算）。
 - 使照網站連不上時重試三次，仍失敗就沿用資料庫裡的使照繼續跑，並在 Actions 留下警告。
+
+早年有建商把戶號寫進建案名稱，一戶登錄成一個建案（合硯-光合硯A3-04）。`etl:merge-households` 把它們併回同一案、戶號移到 `unit_id`；
+只處理 `src/lib/household-names.ts` 列出、查證過的建案，因為「松町5、松町7」這種是真的分期。以前一戶一頁的網址會轉到合併後的那一頁。
 
 ### 7.2 下載與解析
 
@@ -656,7 +660,7 @@ open → researching → staged → published
 - 搜尋無座標建案時，前端直接在右欄開詳情，不飛到地圖。
 - 地址 Agent 成功寫入 `projects.lat/lng` 後，當次每日更新結束就會顯示。
 
-`toFeatureCollection()` 可能為完全重疊的多個點產生小幅環狀顯示偏移；
+`toFeatureCollection()` 會讓座標完全相同的建案從那個點往外緊靠著排開（`etl/site/spread.ts`），看得出有幾個；
 這只改 API 輸出的 render coordinate，不修改 DB 真實座標。
 
 ### 13.3 前端入口
